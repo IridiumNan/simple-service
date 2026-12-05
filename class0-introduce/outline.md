@@ -104,8 +104,7 @@ D
 内容
 视频大纲， 配置文档， PPT
 
-Github
-Gitee
-个人网站
+[github 仓库](https://github.com/IridiumNan/simple-service)
+[gitee 仓库](https://gitee.com/cai-zixiang_hainan/simple-service)
 
 评论区获取链接
