@@ -1,0 +1,52 @@
+# simple-service
+
+一套关于 **服务部署** 的教学内容仓库：以理论和实操结合的方式，带大家从零跑通「把一台机器变成服务器，并让客户端访问其中的服务」的完整流程。
+
+内容面向已能独立安装虚拟机、对 Linux 命令行有基本了解的人。不展开庞杂的网络理论，只聚焦部署环节真正用得到的那部分（主要是网络层与传输层的知识点）：IP、端口、协议、防火墙和 `systemd` 服务管理。
+
+## 能学到什么
+
+- 服务端部署服务的一般流程：下载服务软件或代码 → 启动并监听端口 → 放行目标端口 → 在本机访问测试
+- 客户端访问服务需要哪些信息：IP、端口号、协议
+- 如何开启、关闭服务，以及如何检查服务状态
+- 部署过程中出问题时如何排查
+
+## 章节目录
+
+**前期准备**
+
+- [class0-introduce](class0-introduce/outline.md) — 系列介绍
+- [class1-overview](class1-overview/outline.md) — 网络交互流程分析
+- class2-network-tools — `ping` / `nc` / `curl` 网络工具使用
+- class3-virtual-machine-install — Ubuntu Server 虚拟机安装
+- class4-server-deploy-process — 服务端部署流程
+
+**核心实操**
+
+- [class5-ssh-connect](class5-ssh-connect/outline.md) — SSH 远程连接服务器
+- class6-nginx-static — Nginx 静态网页
+- class7-file-server — 文件传输服务（vsftpd + FileZilla）
+
+**扩展部分**
+
+- class8-port-forward — SSH、socat 端口转发
+- class9-gitea-deploy — Gitea 部署
+- class10-dsh-deploy — DeepSeek Harness 服务器部署
+
+## 仓库结构
+
+每一章一个 `classN-名字/` 目录，内容包括 Markdown 大纲, ppt, 操作文档：
+
+```
+classN-xxx/
+class0-introduce
+├── document.md # 操作文档
+├── outline.md  # 大纲和讲稿
+└── demo.pptx   # ppt
+```
+
+大纲中使用了简单的标记区分内容用途：`S`（Script，口播稿，不写进 PPT）、`D`（Display，PPT 上展示的内容）、`T`（Think，只用于思考，不说不写）。
+
+## 使用说明
+
+本仓库内容作为参考资料与公开分享使用，欢迎按需取用、在自己的机器上复现。各章仍在陆续补充，已有大纲的章节见上方链接，暂未标注链接的章节目录目前为空。
