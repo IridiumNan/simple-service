@@ -108,37 +108,37 @@ ping baidu.com
 
 域名会自动被解析成ip地址， 所以我们会看到这样的结果
 
-```sh
-# PING baidu.com (111.63.65.103) 56(84) bytes of data.
-# 64 bytes from 111.63.65.103: icmp_seq=1 ttl=47 time=51.1 ms
-# 64 bytes from 111.63.65.103: icmp_seq=2 ttl=47 time=51.3 ms
-# 64 bytes from 111.63.65.103: icmp_seq=3 ttl=47 time=51.3 ms
-# 64 bytes from 111.63.65.103: icmp_seq=4 ttl=47 time=51.3 ms
-#
-# --- baidu.com ping statistics ---
-# 4 packets transmitted, 4 received, 0% packet loss, time 3006ms
-# rtt min/avg/max/mdev = 51.085/51.250/51.320/0.096 ms
+```text
+PING baidu.com (111.63.65.103) 56(84) bytes of data.
+64 bytes from 111.63.65.103: icmp_seq=1 ttl=47 time=51.1 ms
+64 bytes from 111.63.65.103: icmp_seq=2 ttl=47 time=51.3 ms
+64 bytes from 111.63.65.103: icmp_seq=3 ttl=47 time=51.3 ms
+64 bytes from 111.63.65.103: icmp_seq=4 ttl=47 time=51.3 ms
+
+--- baidu.com ping statistics ---
+4 packets transmitted, 4 received, 0% packet loss, time 3006ms
+rtt min/avg/max/mdev = 51.085/51.250/51.320/0.096 ms
 ```
 
 这种输出是正常的， 表示目标主机可访问
 
 如果我们断网了或者路由有问题导致没有办法访问到目标主机，就会出现 timeout 或者 packet loss
 
-```sh
-# PING 8.8.8.8 (8.8.8.8) 56(84) bytes of data.
-# From 192.168.122.1 icmp_seq=1 Destination Net Unreachable
-# From 192.168.122.1 icmp_seq=2 Destination Net Unreachable
-# From 192.168.122.1 icmp_seq=3 Destination Net Unreachable
-# From 192.168.122.1 icmp_seq=4 Destination Net Unreachable
-# ^C
-# --- 8.8.8.8 ping statistics ---
-# 4 packets transmitted, 0 received, +4 errors, 100% packet loss, time 3051ms
+```text
+PING 8.8.8.8 (8.8.8.8) 56(84) bytes of data.
+From 192.168.122.1 icmp_seq=1 Destination Net Unreachable
+From 192.168.122.1 icmp_seq=2 Destination Net Unreachable
+From 192.168.122.1 icmp_seq=3 Destination Net Unreachable
+From 192.168.122.1 icmp_seq=4 Destination Net Unreachable
+^C
+--- 8.8.8.8 ping statistics ---
+4 packets transmitted, 0 received, +4 errors, 100% packet loss, time 3051ms
 ```
 
 或者直接显示网络不可用
 
-```sh
-# ping: connect: Network is unreachable
+```text
+ping: connect: Network is unreachable
 ```
 
 总之， 如果有 类似 From xxx 的输出， 查看 packet loss 的百分比即可分辨主机是否可达
@@ -198,16 +198,16 @@ ncat -w1 -vz baidu.com 443
 
 如果端口没有开放会显示 `refused`
 
-```sh
-# Ncat: Version 7.92 ( https://nmap.org/ncat )
-# Ncat: Connection refused.
+```text
+Ncat: Version 7.92 ( https://nmap.org/ncat )
+Ncat: Connection refused.
 ```
 
 如果无法访问到主机，大部分时候会直接超时，这也是我们设置 `-w1` 的原因
 
-```sh
-# Ncat: Version 7.92 ( https://nmap.org/ncat )
-# Ncat: TIMEOUT.
+```text
+Ncat: Version 7.92 ( https://nmap.org/ncat )
+Ncat: TIMEOUT.
 ```
 
 ---
@@ -259,24 +259,23 @@ curl --connect-timeout 1 -v https://www.baidu.com
 
 实际的输出有点多， 我这里只分析重点的部分
 
-```sh
-
-# * Host www.baidu.com:443 was resolved.
-# * using HTTP/1.x
-# ....
-# > GET / HTTP/1.1
-# > Host: www.baidu.com
-# > User-Agent: curl/8.23.0
-# > Accept: */*
-# > 
-# * Request completely sent off
-# < HTTP/1.1 200 OK
-# < Date: Mon, 07 Dec 2026 12:00:39 GMT
-# < 
-# <!DOCTYPE html>
-# <!--STATUS OK--><html> ...
-# </script> <a href=//www.baidu.com/more/ name=tj_briicon class=bri style="display: block;">更多产品</a> </div> </div> </div> <div id=ftCon> <div id=ftConw> <p id=lh> <a href=http://home.baidu.com>关于百度</a> ...
-# * Connection #0 to host www.baidu.com:443 left intact
+```text
+* Host www.baidu.com:443 was resolved.
+* using HTTP/1.x
+....
+> GET / HTTP/1.1
+> Host: www.baidu.com
+> User-Agent: curl/8.23.0
+> Accept: */*
+> 
+* Request completely sent off
+< HTTP/1.1 200 OK
+< Date: Mon, 07 Dec 2026 12:00:39 GMT
+< 
+<!DOCTYPE html>
+<!--STATUS OK--><html> ...
+</script> <a href=//www.baidu.com/more/ name=tj_briicon class=bri style="display: block;">更多产品</a> </div> </div> </div> <div id=ftCon> <div id=ftConw> <p id=lh> <a href=http://home.baidu.com>关于百度</a> ...
+* Connection #0 to host www.baidu.com:443 left intact
 ```
 
 我们看到返回百度网页当中的文字， 这里的 `<!DOCTYPE html>` 表示返回的是 html格式。
@@ -287,6 +286,6 @@ HTTP/1.1 200 OK 表示这次请求的内容顺利返回， 状态码 200 表示 
 
 端口没有正常开放的话， 会显示
 
-```sh
-# curl: (7) Failed to connect to 127.0.0.1:123 after 0 ms: Could not connect to server
+```text
+curl: (7) Failed to connect to 127.0.0.1:123 after 0 ms: Could not connect to server
 ```

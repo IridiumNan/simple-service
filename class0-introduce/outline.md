@@ -80,7 +80,7 @@ D
 **前期准备**
 
 - 网络交互流程分析
-- `ping` `nc` `curl` 网络工具使用
+- `ping` `ncat` `curl` 网络工具使用
 - ubuntu server 虚拟机安装 (Linux)
 - 服务端部署流程
 
