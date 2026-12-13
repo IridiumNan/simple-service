@@ -59,10 +59,17 @@ sudo curl https://www.baidu.com -o /var/www/html/baidu.html
 下载提供的静态测试页面
 
 ```sh
-sudo curl https://gitee.com/cai-zixiang_hainan/simple-service/raw/main/class6-nginx-static/index.html -o /var/www/html/index.html
+# 首先创建 quiz 目录
+sudo mkdir /var/www/html/quiz/
+
+# 然后下载对应的html文件
+sudo curl -fsSL https://gitee.com/cai-zixiang_hainan/simple-service/raw/main/class6-nginx-static/index.html -o /var/www/html/quiz/index.html
 ```
 
 - 客户端访问并自测quiz进行复盘
+
+访问 <http://服务器ip/baidu.html>
+访问 <http://服务器ip/quiz/>
 
 ---
 

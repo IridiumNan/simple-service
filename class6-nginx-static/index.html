@@ -1,1005 +1,1103 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
+
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Nginx 实战部署 · URL 原理与静态资源映射演示</title>
-  <style>
-    :root {
-      --bg-canvas: #f3f6fa;
-      --bg-surface: #ffffff;
-      --bg-subtle: #f8fafc;
-      --bg-muted: #f1f5f9;
-      --border-light: #e2e8f0;
-      --border-medium: #cbd5e1;
-      --nginx-green: #009639;
-      --emerald: #059669;
-      --emerald-bg: #ecfdf5;
-      --emerald-border: #a7f3d0;
-      --sky: #0284c7;
-      --sky-bg: #f0f9ff;
-      --sky-border: #bae6fd;
-      --amber: #d97706;
-      --amber-bg: #fffbeb;
-      --amber-border: #fde68a;
-      --violet: #7c3aed;
-      --violet-bg: #f5f3ff;
-      --violet-border: #ddd6fe;
-      --rose: #e11d48;
-      --rose-bg: #fff1f2;
-      --rose-border: #fecdd3;
-      --text-primary: #0f172a;
-      --text-secondary: #334155;
-      --text-muted: #64748b;
-      --shadow-slide: 0 20px 50px -12px rgba(15, 23, 42, 0.08), 0 4px 16px -4px rgba(15, 23, 42, 0.04);
-      --shadow-card: 0 2px 8px rgba(15, 23, 42, 0.03);
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-    }
-
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-
-    body {
-      font-family: var(--sans);
-      background-color: var(--bg-canvas);
-      background-image:
-        radial-gradient(circle at 12% 10%, rgba(0, 150, 57, 0.06) 0%, transparent 40%),
-        radial-gradient(circle at 88% 90%, rgba(2, 132, 199, 0.06) 0%, transparent 42%),
-        linear-gradient(rgba(148, 163, 184, 0.12) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(148, 163, 184, 0.12) 1px, transparent 1px);
-      background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
-      color: var(--text-primary);
-      height: 100vh;
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      user-select: none;
-    }
-
-    /* 顶部栏 */
-    .topbar {
-      height: 56px;
-      padding: 0 32px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      background: rgba(255, 255, 255, 0.88);
-      backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--border-light);
-      z-index: 20;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 700;
-      font-size: 15px;
-      color: var(--text-primary);
-    }
-
-    .brand-icon {
-      width: 28px;
-      height: 28px;
-      border-radius: 8px;
-      background: linear-gradient(135deg, var(--nginx-green), #10b981);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 900;
-      font-size: 15px;
-      color: #ffffff;
-      box-shadow: 0 2px 8px rgba(0, 150, 57, 0.25);
-    }
-
-    .slide-dots {
-      display: flex;
-      gap: 8px;
-      align-items: center;
-    }
-
-    .dot-btn {
-      width: 10px;
-      height: 10px;
-      border-radius: 999px;
-      border: none;
-      background: #cbd5e1;
-      cursor: pointer;
-      transition: all 0.25s ease;
-    }
-
-    .dot-btn:hover {
-      background: #94a3b8;
-    }
-
-    .dot-btn.active {
-      width: 30px;
-      background: var(--nginx-green);
-    }
-
-    .page-indicator {
-      font-family: var(--mono);
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--text-muted);
-      background: var(--bg-muted);
-      padding: 4px 10px;
-      border-radius: 8px;
-    }
-
-    .progress-track {
-      height: 3px;
-      width: 100%;
-      background: var(--border-light);
-    }
-
-    .progress-fill {
-      height: 100%;
-      background: linear-gradient(90deg, var(--nginx-green), #10b981, var(--sky));
-      width: 16.66%;
-      transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-
-    /* 主舞台 */
-    .deck-stage {
-      flex: 1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 24px 36px;
-      overflow-y: auto;
-    }
-
-    .slide {
-      display: none;
-      width: 100%;
-      max-width: 1040px;
-      min-height: 530px;
-      background: var(--bg-surface);
-      border: 1px solid var(--border-light);
-      border-radius: 24px;
-      padding: 40px 48px;
-      box-shadow: var(--shadow-slide);
-      animation: slideEnter 0.36s cubic-bezier(0.16, 1, 0.3, 1);
-      user-select: text;
-      position: relative;
-    }
-
-    .slide.active {
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-    }
-
-    @keyframes slideEnter {
-      from { opacity: 0; transform: translateY(14px) scale(0.992); }
-      to { opacity: 1; transform: translateY(0) scale(1); }
-    }
-
-    .slide-tag {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: 0.6px;
-      text-transform: uppercase;
-      color: var(--emerald);
-      background: var(--emerald-bg);
-      border: 1px solid var(--emerald-border);
-      padding: 5px 12px;
-      border-radius: 999px;
-      margin-bottom: 14px;
-      width: fit-content;
-    }
-
-    h1 {
-      font-size: clamp(32px, 4.4vw, 46px);
-      font-weight: 800;
-      line-height: 1.2;
-      letter-spacing: -0.6px;
-      color: var(--text-primary);
-      margin-bottom: 14px;
-    }
-
-    h1 span {
-      color: var(--nginx-green);
-    }
-
-    h2 {
-      font-size: clamp(23px, 2.8vw, 30px);
-      font-weight: 800;
-      color: var(--text-primary);
-      letter-spacing: -0.3px;
-      margin-bottom: 8px;
-    }
-
-    .lead {
-      font-size: 15.5px;
-      color: var(--text-muted);
-      line-height: 1.65;
-      margin-bottom: 22px;
-    }
-
-    code {
-      font-family: var(--mono);
-      background: var(--bg-muted);
-      border: 1px solid var(--border-light);
-      padding: 2px 7px;
-      border-radius: 6px;
-      font-size: 0.9em;
-      color: #047857;
-      font-weight: 600;
-    }
-
-    /* 封面页 */
-    .cover-center {
-      text-align: center;
-      align-items: center;
-      justify-content: center !important;
-      gap: 14px;
-    }
-
-    .hero-badge-box {
-      width: 82px;
-      height: 82px;
-      border-radius: 22px;
-      background: linear-gradient(135deg, var(--nginx-green), #10b981);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 42px;
-      font-weight: 900;
-      color: #ffffff;
-      box-shadow: 0 14px 30px rgba(0, 150, 57, 0.24);
-      margin-bottom: 6px;
-    }
-
-    .cover-pills {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-      gap: 12px;
-      width: 100%;
-      max-width: 820px;
-      margin-top: 12px;
-    }
-
-    .cover-pill {
-      background: var(--bg-subtle);
-      border: 1px solid var(--border-light);
-      padding: 12px 16px;
-      border-radius: 12px;
-      font-size: 14px;
-      font-weight: 600;
-      color: var(--text-secondary);
-      transition: all 0.2s;
-      cursor: pointer;
-    }
-
-    .cover-pill:hover {
-      border-color: var(--nginx-green);
-      background: var(--emerald-bg);
-      color: var(--nginx-green);
-      transform: translateY(-2px);
-    }
-
-    /* URL 结构拆解 */
-    .url-anatomy {
-      background: var(--bg-subtle);
-      border: 1.5px solid var(--border-light);
-      border-radius: 16px;
-      padding: 22px 20px;
-      font-family: var(--mono);
-      font-size: clamp(18px, 2.4vw, 25px);
-      font-weight: 700;
-      text-align: center;
-      margin-bottom: 20px;
-      word-break: break-all;
-    }
-
-    .seg {
-      padding: 5px 10px;
-      border-radius: 9px;
-      cursor: pointer;
-      transition: all 0.2s ease;
-      display: inline-block;
-      margin: 2px;
-    }
-
-    .seg:hover, .seg.active {
-      transform: translateY(-2px);
-      box-shadow: 0 6px 14px rgba(15, 23, 42, 0.08);
-    }
-
-    .seg-proto { background: var(--sky-bg); color: var(--sky); border: 1.5px solid var(--sky-border); }
-    .seg-host  { background: var(--emerald-bg); color: var(--emerald); border: 1.5px solid var(--emerald-border); }
-    .seg-port  { background: var(--amber-bg); color: var(--amber); border: 1.5px solid var(--amber-border); }
-    .seg-path  { background: var(--violet-bg); color: var(--violet); border: 1.5px solid var(--violet-border); }
-
-    .grid-4 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 14px;
-    }
-
-    .grid-2 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-      gap: 18px;
-    }
-
-    .card {
-      background: var(--bg-subtle);
-      border: 1.5px solid var(--border-light);
-      border-radius: 16px;
-      padding: 18px 20px;
-      box-shadow: var(--shadow-card);
-      transition: all 0.25s ease;
-    }
-
-    .card:hover {
-      border-color: var(--border-medium);
-      background: #ffffff;
-      transform: translateY(-2px);
-    }
-
-    .card.highlight-card {
-      border-color: var(--nginx-green);
-      background: #ffffff;
-      box-shadow: 0 8px 20px rgba(0, 150, 57, 0.08);
-    }
-
-    .card-title {
-      font-size: 15px;
-      font-weight: 700;
-      margin-bottom: 8px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .card p {
-      font-size: 14px;
-      color: var(--text-secondary);
-      line-height: 1.62;
-    }
-
-    /* 自动补全对比框 */
-    .transform-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 14px;
-      background: var(--bg-subtle);
-      border: 1px solid var(--border-light);
-      border-radius: 14px;
-      padding: 16px 20px;
-      margin-bottom: 14px;
-      flex-wrap: wrap;
-    }
-
-    .url-box {
-      font-family: var(--mono);
-      font-size: 15px;
-      color: var(--text-primary);
-    }
-
-    .arrow-badge {
-      background: var(--emerald-bg);
-      color: var(--emerald);
-      border: 1px solid var(--emerald-border);
-      font-weight: 700;
-      font-size: 13px;
-      padding: 5px 14px;
-      border-radius: 999px;
-      white-space: nowrap;
-    }
-
-    /* 交互式映射模拟器 */
-    .sim-box {
-      background: var(--bg-subtle);
-      border: 1.5px solid var(--emerald-border);
-      border-radius: 16px;
-      padding: 18px 20px;
-      margin-top: 14px;
-    }
-
-    .sim-presets {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 12px;
-    }
-
-    .preset-chip {
-      background: #ffffff;
-      border: 1px solid var(--border-medium);
-      color: var(--text-secondary);
-      font-family: var(--mono);
-      font-size: 12px;
-      font-weight: 600;
-      padding: 6px 11px;
-      border-radius: 8px;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-
-    .preset-chip:hover {
-      background: var(--emerald-bg);
-      border-color: var(--emerald);
-      color: var(--emerald);
-    }
-
-    .sim-input-row {
-      display: flex;
-      gap: 10px;
-      margin-bottom: 12px;
-    }
-
-    .sim-input {
-      flex: 1;
-      background: #ffffff;
-      border: 1.5px solid var(--border-medium);
-      border-radius: 10px;
-      padding: 10px 14px;
-      color: var(--text-primary);
-      font-family: var(--mono);
-      font-size: 14px;
-      font-weight: 600;
-      outline: none;
-      transition: border-color 0.2s;
-    }
-
-    .sim-input:focus {
-      border-color: var(--nginx-green);
-      box-shadow: 0 0 0 3px rgba(0, 150, 57, 0.1);
-    }
-
-    .sim-output {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 10px;
-      font-family: var(--mono);
-      font-size: 13px;
-    }
-
-    .sim-item {
-      background: #ffffff;
-      padding: 10px 14px;
-      border-radius: 10px;
-      border: 1px solid var(--border-light);
-    }
-
-    .sim-item span {
-      display: block;
-      font-family: var(--sans);
-      font-size: 11.5px;
-      font-weight: 600;
-      color: var(--text-muted);
-      margin-bottom: 4px;
-    }
-
-    /* Quiz 样式 */
-    .quiz-header-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 10px;
-      margin-bottom: 14px;
-    }
-
-    .quiz-reset-btn {
-      background: var(--bg-muted);
-      border: 1px solid var(--border-medium);
-      color: var(--text-secondary);
-      padding: 6px 12px;
-      border-radius: 8px;
-      font-size: 12.5px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-
-    .quiz-reset-btn:hover {
-      background: #e2e8f0;
-      color: var(--text-primary);
-    }
-
-    .quiz-list {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .quiz-card {
-      background: var(--bg-subtle);
-      border: 1px solid var(--border-light);
-      border-radius: 14px;
-      padding: 15px 18px;
-    }
-
-    .quiz-q {
-      font-size: 14.5px;
-      font-weight: 700;
-      margin-bottom: 10px;
-      color: var(--text-primary);
-    }
-
-    .quiz-opts {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .opt-btn {
-      background: #ffffff;
-      border: 1px solid var(--border-medium);
-      color: var(--text-secondary);
-      padding: 7px 14px;
-      border-radius: 9px;
-      font-size: 13px;
-      font-weight: 500;
-      cursor: pointer;
-      transition: all 0.2s;
-      font-family: var(--sans);
-    }
-
-    .opt-btn:hover {
-      border-color: var(--sky);
-      color: var(--sky);
-      background: var(--sky-bg);
-    }
-
-    .opt-btn.correct {
-      background: var(--emerald-bg);
-      border-color: var(--emerald);
-      color: var(--emerald);
-      font-weight: 700;
-    }
-
-    .opt-btn.wrong {
-      background: var(--rose-bg);
-      border-color: var(--rose);
-      color: var(--rose);
-      font-weight: 600;
-    }
-
-    .quiz-feedback {
-      margin-top: 8px;
-      font-size: 13px;
-      font-weight: 600;
-      display: none;
-    }
-
-    /* 底部控制栏 */
-    .bottombar {
-      height: 62px;
-      padding: 0 32px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      border-top: 1px solid var(--border-light);
-      background: rgba(255, 255, 255, 0.9);
-      backdrop-filter: blur(12px);
-    }
-
-    .kbd-hint {
-      font-size: 13px;
-      color: var(--text-muted);
-    }
-
-    .kbd-key {
-      display: inline-block;
-      background: var(--bg-muted);
-      border: 1px solid var(--border-medium);
-      border-radius: 5px;
-      padding: 1px 6px;
-      font-family: var(--mono);
-      font-size: 12px;
-      color: var(--text-secondary);
-    }
-
-    .nav-btns {
-      display: flex;
-      gap: 10px;
-    }
-
-    .nav-btn {
-      padding: 9px 18px;
-      border-radius: 10px;
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-      border: 1px solid var(--border-medium);
-      background: #ffffff;
-      color: var(--text-primary);
-      transition: all 0.2s;
-    }
-
-    .nav-btn:hover:not(:disabled) {
-      background: var(--bg-muted);
-    }
-
-    .nav-btn.primary {
-      background: linear-gradient(135deg, var(--nginx-green), #10b981);
-      border: none;
-      color: #ffffff;
-      box-shadow: 0 4px 12px rgba(0, 150, 57, 0.22);
-    }
-
-    .nav-btn.primary:hover:not(:disabled) {
-      filter: brightness(1.05);
-    }
-
-    .nav-btn:disabled {
-      opacity: 0.4;
-      cursor: not-allowed;
-    }
-
-    @media (max-width: 700px) {
-      .slide { padding: 24px 18px; min-height: auto; }
-      .kbd-hint { display: none; }
-      .topbar, .bottombar { padding: 0 16px; }
-    }
-  </style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nginx 实战部署 · URL 原理与静态资源映射演示</title>
+    <style>
+        :root {
+            --bg-canvas: #f3f6fa;
+            --bg-surface: #ffffff;
+            --bg-subtle: #f8fafc;
+            --bg-muted: #f1f5f9;
+            --border-light: #e2e8f0;
+            --border-medium: #cbd5e1;
+            --nginx-green: #009639;
+            --emerald: #059669;
+            --emerald-bg: #ecfdf5;
+            --emerald-border: #a7f3d0;
+            --sky: #0284c7;
+            --sky-bg: #f0f9ff;
+            --sky-border: #bae6fd;
+            --amber: #d97706;
+            --amber-bg: #fffbeb;
+            --amber-border: #fde68a;
+            --violet: #7c3aed;
+            --violet-bg: #f5f3ff;
+            --violet-border: #ddd6fe;
+            --rose: #e11d48;
+            --rose-bg: #fff1f2;
+            --rose-border: #fecdd3;
+            --text-primary: #0f172a;
+            --text-secondary: #334155;
+            --text-muted: #64748b;
+            --shadow-slide: 0 20px 50px -12px rgba(15, 23, 42, 0.08), 0 4px 16px -4px rgba(15, 23, 42, 0.04);
+            --shadow-card: 0 2px 8px rgba(15, 23, 42, 0.03);
+            --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+            --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: var(--sans);
+            background-color: var(--bg-canvas);
+            background-image:
+                radial-gradient(circle at 12% 10%, rgba(0, 150, 57, 0.06) 0%, transparent 40%),
+                radial-gradient(circle at 88% 90%, rgba(2, 132, 199, 0.06) 0%, transparent 42%),
+                linear-gradient(rgba(148, 163, 184, 0.12) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(148, 163, 184, 0.12) 1px, transparent 1px);
+            background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+            color: var(--text-primary);
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            user-select: none;
+        }
+
+        /* 顶部栏 */
+        .topbar {
+            height: 56px;
+            padding: 0 32px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: rgba(255, 255, 255, 0.88);
+            backdrop-filter: blur(12px);
+            border-bottom: 1px solid var(--border-light);
+            z-index: 20;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-weight: 700;
+            font-size: 15px;
+            color: var(--text-primary);
+        }
+
+        .brand-icon {
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
+            background: linear-gradient(135deg, var(--nginx-green), #10b981);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 900;
+            font-size: 15px;
+            color: #ffffff;
+            box-shadow: 0 2px 8px rgba(0, 150, 57, 0.25);
+        }
+
+        .slide-dots {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .dot-btn {
+            width: 10px;
+            height: 10px;
+            border-radius: 999px;
+            border: none;
+            background: #cbd5e1;
+            cursor: pointer;
+            transition: all 0.25s ease;
+        }
+
+        .dot-btn:hover {
+            background: #94a3b8;
+        }
+
+        .dot-btn.active {
+            width: 30px;
+            background: var(--nginx-green);
+        }
+
+        .page-indicator {
+            font-family: var(--mono);
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-muted);
+            background: var(--bg-muted);
+            padding: 4px 10px;
+            border-radius: 8px;
+        }
+
+        .progress-track {
+            height: 3px;
+            width: 100%;
+            background: var(--border-light);
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, var(--nginx-green), #10b981, var(--sky));
+            width: 16.66%;
+            transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        /* 主舞台 */
+        .deck-stage {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px 36px;
+            overflow-y: auto;
+        }
+
+        .slide {
+            display: none;
+            width: 100%;
+            max-width: 1040px;
+            min-height: 530px;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-light);
+            border-radius: 24px;
+            padding: 40px 48px;
+            box-shadow: var(--shadow-slide);
+            animation: slideEnter 0.36s cubic-bezier(0.16, 1, 0.3, 1);
+            user-select: text;
+            position: relative;
+        }
+
+        .slide.active {
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        @keyframes slideEnter {
+            from {
+                opacity: 0;
+                transform: translateY(14px) scale(0.992);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+            }
+        }
+
+        .slide-tag {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 0.6px;
+            text-transform: uppercase;
+            color: var(--emerald);
+            background: var(--emerald-bg);
+            border: 1px solid var(--emerald-border);
+            padding: 5px 12px;
+            border-radius: 999px;
+            margin-bottom: 14px;
+            width: fit-content;
+        }
+
+        h1 {
+            font-size: clamp(32px, 4.4vw, 46px);
+            font-weight: 800;
+            line-height: 1.2;
+            letter-spacing: -0.6px;
+            color: var(--text-primary);
+            margin-bottom: 14px;
+        }
+
+        h1 span {
+            color: var(--nginx-green);
+        }
+
+        h2 {
+            font-size: clamp(23px, 2.8vw, 30px);
+            font-weight: 800;
+            color: var(--text-primary);
+            letter-spacing: -0.3px;
+            margin-bottom: 8px;
+        }
+
+        .lead {
+            font-size: 15.5px;
+            color: var(--text-muted);
+            line-height: 1.65;
+            margin-bottom: 22px;
+        }
+
+        code {
+            font-family: var(--mono);
+            background: var(--bg-muted);
+            border: 1px solid var(--border-light);
+            padding: 2px 7px;
+            border-radius: 6px;
+            font-size: 0.9em;
+            color: #047857;
+            font-weight: 600;
+        }
+
+        /* 封面页 */
+        .cover-center {
+            text-align: center;
+            align-items: center;
+            justify-content: center !important;
+            gap: 14px;
+        }
+
+        .hero-badge-box {
+            width: 82px;
+            height: 82px;
+            border-radius: 22px;
+            background: linear-gradient(135deg, var(--nginx-green), #10b981);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 42px;
+            font-weight: 900;
+            color: #ffffff;
+            box-shadow: 0 14px 30px rgba(0, 150, 57, 0.24);
+            margin-bottom: 6px;
+        }
+
+        .cover-pills {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 12px;
+            width: 100%;
+            max-width: 820px;
+            margin-top: 12px;
+        }
+
+        .cover-pill {
+            background: var(--bg-subtle);
+            border: 1px solid var(--border-light);
+            padding: 12px 16px;
+            border-radius: 12px;
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            transition: all 0.2s;
+            cursor: pointer;
+        }
+
+        .cover-pill:hover {
+            border-color: var(--nginx-green);
+            background: var(--emerald-bg);
+            color: var(--nginx-green);
+            transform: translateY(-2px);
+        }
+
+        /* URL 结构拆解 */
+        .url-anatomy {
+            background: var(--bg-subtle);
+            border: 1.5px solid var(--border-light);
+            border-radius: 16px;
+            padding: 22px 20px;
+            font-family: var(--mono);
+            font-size: clamp(18px, 2.4vw, 25px);
+            font-weight: 700;
+            text-align: center;
+            margin-bottom: 20px;
+            word-break: break-all;
+        }
+
+        .seg {
+            padding: 5px 10px;
+            border-radius: 9px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: inline-block;
+            margin: 2px;
+        }
+
+        .seg:hover,
+        .seg.active {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 14px rgba(15, 23, 42, 0.08);
+        }
+
+        .seg-proto {
+            background: var(--sky-bg);
+            color: var(--sky);
+            border: 1.5px solid var(--sky-border);
+        }
+
+        .seg-host {
+            background: var(--emerald-bg);
+            color: var(--emerald);
+            border: 1.5px solid var(--emerald-border);
+        }
+
+        .seg-port {
+            background: var(--amber-bg);
+            color: var(--amber);
+            border: 1.5px solid var(--amber-border);
+        }
+
+        .seg-path {
+            background: var(--violet-bg);
+            color: var(--violet);
+            border: 1.5px solid var(--violet-border);
+        }
+
+        .grid-4 {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+            gap: 14px;
+        }
+
+        .grid-2 {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 18px;
+        }
+
+        .card {
+            background: var(--bg-subtle);
+            border: 1.5px solid var(--border-light);
+            border-radius: 16px;
+            padding: 18px 20px;
+            box-shadow: var(--shadow-card);
+            transition: all 0.25s ease;
+        }
+
+        .card:hover {
+            border-color: var(--border-medium);
+            background: #ffffff;
+            transform: translateY(-2px);
+        }
+
+        .card.highlight-card {
+            border-color: var(--nginx-green);
+            background: #ffffff;
+            box-shadow: 0 8px 20px rgba(0, 150, 57, 0.08);
+        }
+
+        .card-title {
+            font-size: 15px;
+            font-weight: 700;
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .card p {
+            font-size: 14px;
+            color: var(--text-secondary);
+            line-height: 1.62;
+        }
+
+        /* 自动补全对比框 */
+        .transform-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+            background: var(--bg-subtle);
+            border: 1px solid var(--border-light);
+            border-radius: 14px;
+            padding: 16px 20px;
+            margin-bottom: 14px;
+            flex-wrap: wrap;
+        }
+
+        .url-box {
+            font-family: var(--mono);
+            font-size: 15px;
+            color: var(--text-primary);
+        }
+
+        .arrow-badge {
+            background: var(--emerald-bg);
+            color: var(--emerald);
+            border: 1px solid var(--emerald-border);
+            font-weight: 700;
+            font-size: 13px;
+            padding: 5px 14px;
+            border-radius: 999px;
+            white-space: nowrap;
+        }
+
+        /* 交互式映射模拟器 */
+        .sim-box {
+            background: var(--bg-subtle);
+            border: 1.5px solid var(--emerald-border);
+            border-radius: 16px;
+            padding: 18px 20px;
+            margin-top: 14px;
+        }
+
+        .sim-presets {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+
+        .preset-chip {
+            background: #ffffff;
+            border: 1px solid var(--border-medium);
+            color: var(--text-secondary);
+            font-family: var(--mono);
+            font-size: 12px;
+            font-weight: 600;
+            padding: 6px 11px;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .preset-chip:hover {
+            background: var(--emerald-bg);
+            border-color: var(--emerald);
+            color: var(--emerald);
+        }
+
+        .sim-input-row {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+
+        .sim-input {
+            flex: 1;
+            background: #ffffff;
+            border: 1.5px solid var(--border-medium);
+            border-radius: 10px;
+            padding: 10px 14px;
+            color: var(--text-primary);
+            font-family: var(--mono);
+            font-size: 14px;
+            font-weight: 600;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        .sim-input:focus {
+            border-color: var(--nginx-green);
+            box-shadow: 0 0 0 3px rgba(0, 150, 57, 0.1);
+        }
+
+        .sim-output {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 10px;
+            font-family: var(--mono);
+            font-size: 13px;
+        }
+
+        .sim-item {
+            background: #ffffff;
+            padding: 10px 14px;
+            border-radius: 10px;
+            border: 1px solid var(--border-light);
+        }
+
+        .sim-item span {
+            display: block;
+            font-family: var(--sans);
+            font-size: 11.5px;
+            font-weight: 600;
+            color: var(--text-muted);
+            margin-bottom: 4px;
+        }
+
+        /* Quiz 样式 */
+        .quiz-header-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 14px;
+        }
+
+        .quiz-reset-btn {
+            background: var(--bg-muted);
+            border: 1px solid var(--border-medium);
+            color: var(--text-secondary);
+            padding: 6px 12px;
+            border-radius: 8px;
+            font-size: 12.5px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .quiz-reset-btn:hover {
+            background: #e2e8f0;
+            color: var(--text-primary);
+        }
+
+        .quiz-list {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .quiz-card {
+            background: var(--bg-subtle);
+            border: 1px solid var(--border-light);
+            border-radius: 14px;
+            padding: 15px 18px;
+        }
+
+        .quiz-q {
+            font-size: 14.5px;
+            font-weight: 700;
+            margin-bottom: 10px;
+            color: var(--text-primary);
+        }
+
+        .quiz-opts {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .opt-btn {
+            background: #ffffff;
+            border: 1px solid var(--border-medium);
+            color: var(--text-secondary);
+            padding: 7px 14px;
+            border-radius: 9px;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-family: var(--sans);
+        }
+
+        .opt-btn:hover {
+            border-color: var(--sky);
+            color: var(--sky);
+            background: var(--sky-bg);
+        }
+
+        .opt-btn.correct {
+            background: var(--emerald-bg);
+            border-color: var(--emerald);
+            color: var(--emerald);
+            font-weight: 700;
+        }
+
+        .opt-btn.wrong {
+            background: var(--rose-bg);
+            border-color: var(--rose);
+            color: var(--rose);
+            font-weight: 600;
+        }
+
+        .quiz-feedback {
+            margin-top: 8px;
+            font-size: 13px;
+            font-weight: 600;
+            display: none;
+        }
+
+        /* 底部控制栏 */
+        .bottombar {
+            height: 62px;
+            padding: 0 32px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-top: 1px solid var(--border-light);
+            background: rgba(255, 255, 255, 0.9);
+            backdrop-filter: blur(12px);
+        }
+
+        .kbd-hint {
+            font-size: 13px;
+            color: var(--text-muted);
+        }
+
+        .kbd-key {
+            display: inline-block;
+            background: var(--bg-muted);
+            border: 1px solid var(--border-medium);
+            border-radius: 5px;
+            padding: 1px 6px;
+            font-family: var(--mono);
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+
+        .nav-btns {
+            display: flex;
+            gap: 10px;
+        }
+
+        .nav-btn {
+            padding: 9px 18px;
+            border-radius: 10px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            border: 1px solid var(--border-medium);
+            background: #ffffff;
+            color: var(--text-primary);
+            transition: all 0.2s;
+        }
+
+        .nav-btn:hover:not(:disabled) {
+            background: var(--bg-muted);
+        }
+
+        .nav-btn.primary {
+            background: linear-gradient(135deg, var(--nginx-green), #10b981);
+            border: none;
+            color: #ffffff;
+            box-shadow: 0 4px 12px rgba(0, 150, 57, 0.22);
+        }
+
+        .nav-btn.primary:hover:not(:disabled) {
+            filter: brightness(1.05);
+        }
+
+        .nav-btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+
+        @media (max-width: 700px) {
+            .slide {
+                padding: 24px 18px;
+                min-height: auto;
+            }
+
+            .kbd-hint {
+                display: none;
+            }
+
+            .topbar,
+            .bottombar {
+                padding: 0 16px;
+            }
+        }
+    </style>
 </head>
+
 <body>
 
-  <header class="topbar">
-    <div class="brand">
-      <span class="brand-icon">N</span>
-      <span>Nginx 静态部署 · URL 原理演示</span>
+    <header class="topbar">
+        <div class="brand">
+            <span class="brand-icon">N</span>
+            <span>Nginx 静态部署 · URL 原理演示</span>
+        </div>
+        <div class="slide-dots" id="slide-dots"></div>
+        <div class="page-indicator" id="page-indicator">01 / 06</div>
+    </header>
+    <div class="progress-track">
+        <div class="progress-fill" id="progress-fill"></div>
     </div>
-    <div class="slide-dots" id="slide-dots"></div>
-    <div class="page-indicator" id="page-indicator">01 / 06</div>
-  </header>
-  <div class="progress-track">
-    <div class="progress-fill" id="progress-fill"></div>
-  </div>
 
-  <main class="deck-stage">
+    <main class="deck-stage">
 
-    <!-- Slide 1: 封面 -->
-    <section class="slide cover-center active" data-title="封面总览">
-      <div class="hero-badge-box">N</div>
-      <div class="slide-tag">Nginx 静态网页部署实战</div>
-      <h1>URL 原理与<span>静态资源映射</span></h1>
-      <p class="lead" style="max-width: 640px; margin-bottom: 8px;">
-        从客户端浏览器输入地址到 Nginx 返回 <code>/var/www/html</code> 下的静态网页，<br/>
-        一文掌握 <strong>默认补全规则</strong>、<strong>文件路径映射</strong> 与 <strong>端口防火墙放行</strong>。
-      </p>
-      <div class="cover-pills">
-        <div class="cover-pill" onclick="goToSlide(1)">01 · URL 四大核心组成</div>
-        <div class="cover-pill" onclick="goToSlide(2)">02 · 端口与首页自动补全</div>
-        <div class="cover-pill" onclick="goToSlide(3)">03 · /var/www/html 映射实验</div>
-        <div class="cover-pill" onclick="goToSlide(4)">04 · 80 / 8080 端口与随堂 Quiz</div>
-      </div>
-    </section>
-
-    <!-- Slide 2: URL 结构拆解 -->
-    <section class="slide" data-title="URL 结构拆解">
-      <div>
-        <div class="slide-tag">01 · URL Anatomy</div>
-        <h2>一个完整的 URL 由哪些部分组成？</h2>
-        <p class="lead">点击下方地址中的任意彩色片段，查看该部分在 Nginx 部署实战中的作用：</p>
-
-        <div class="url-anatomy">
-          <span class="seg seg-proto" onclick="focusSegment(0)" title="点击查看协议说明">http://</span><span class="seg seg-host" onclick="focusSegment(1)" title="点击查看主机说明">192.168.1.1</span><span class="seg seg-port" onclick="focusSegment(2)" title="点击查看端口说明">:8080</span><span class="seg seg-path" onclick="focusSegment(3)" title="点击查看路径说明">/quiz/index.html</span>
-        </div>
-
-        <div class="grid-4" id="seg-cards">
-          <div class="card">
-            <div class="card-title" style="color: var(--sky);">① 协议 (Protocol)</div>
-            <p>常见为 <code>http://</code> 或 <code>https://</code>。决定数据传输规范以及浏览器默认的隐含端口号。</p>
-          </div>
-          <div class="card">
-            <div class="card-title" style="color: var(--emerald);">② 主机 (Host)</div>
-            <p>定位服务器地址。本机测试用回环地址 <code>127.0.0.1</code>，客户端访问则替换为服务端 IP。</p>
-          </div>
-          <div class="card">
-            <div class="card-title" style="color: var(--amber);">③ 端口 (Port)</div>
-            <p>区分同一台服务器上的不同服务。Nginx 默认监听 <code>80</code>，进阶实战可修改为 <code>8080</code>。</p>
-          </div>
-          <div class="card">
-            <div class="card-title" style="color: var(--violet);">④ 资源路径 (Path)</div>
-            <p>告诉 Nginx 要读取哪一个静态资源文件，例如 <code>/index.html</code>、<code>/README.md</code> 或 <code>/quiz/</code>。</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Slide 3: 自动补全规则 -->
-    <section class="slide" data-title="自动补全规则">
-      <div>
-        <div class="slide-tag">02 · Auto Completion</div>
-        <h2>省略不写时，浏览器与 Nginx 如何自动补全？</h2>
-        <p class="lead">日常访问网站时很少手写端口号和 <code>index.html</code>，系统会自动执行两项默认补全：</p>
-
-        <div class="transform-row">
-          <div>
-            <div style="font-size: 12.5px; color: var(--text-muted); margin-bottom: 5px; font-weight: 600;">规则 A · 默认资源路径补全（目录末尾带 <code>/</code>）</div>
-            <div class="url-box"><code>/</code> &nbsp;或&nbsp; <code>/quiz/</code></div>
-          </div>
-          <div class="arrow-badge">自动补全默认首页 ➔</div>
-          <div class="url-box"><code>/index.html</code> &nbsp;或&nbsp; <code>/quiz/index.html</code></div>
-        </div>
-
-        <div class="transform-row">
-          <div>
-            <div style="font-size: 12.5px; color: var(--text-muted); margin-bottom: 5px; font-weight: 600;">规则 B · 默认 HTTP 端口与首页联合补全</div>
-            <div class="url-box"><code>http://www.baidu.com/</code></div>
-          </div>
-          <div class="arrow-badge">补全 :80 与 index.html ➔</div>
-          <div class="url-box"><code>http://www.baidu.com:80/index.html</code></div>
-        </div>
-
-        <div class="card" style="margin-top: 16px; background: var(--sky-bg); border-color: var(--sky-border);">
-          <div class="card-title" style="color: var(--sky);">💡 实战操作对照</div>
-          <p>当我们在服务端执行 <code>curl http://127.0.0.1:80/</code> 或在浏览器直接输入 <code>http://服务端IP</code> 时，Nginx 都会自动读取根目录下的 <code>index.html</code> 返回给客户端。</p>
-        </div>
-      </div>
-    </section>
-
-    <!-- Slide 4: 静态资源映射与交互模拟器 -->
-    <section class="slide" data-title="静态资源映射">
-      <div>
-        <div class="slide-tag">03 · Static Resource Mapping</div>
-        <h2>静态资源映射：URL 如何对应服务器文件？</h2>
-        <p class="lead" style="margin-bottom: 14px;">Ubuntu/Debian 下 Nginx 默认静态根目录为 <code>/var/www/html</code>，URL 路径会直接拼接到该目录后：</p>
-
-        <div class="grid-2">
-          <div class="card">
-            <div class="card-title" style="color: var(--emerald);">📄 单文件资源映射</div>
-            <p style="margin-bottom: 6px;">下载资源到 <code>/var/www/html/</code> 后按文件名访问：</p>
-            <p>• <code>http://192.168.1.1/baidu.html</code><br/>&nbsp;&nbsp;➔ <code>/var/www/html/baidu.html</code></p>
-            <p style="margin-top: 6px;">• <code>http://192.168.1.1/README.md</code><br/>&nbsp;&nbsp;➔ <code>/var/www/html/README.md</code></p>
-          </div>
-          <div class="card">
-            <div class="card-title" style="color: var(--violet);">📁 子目录默认首页映射</div>
-            <p style="margin-bottom: 6px;">创建子目录 <code>sudo mkdir /var/www/html/quiz</code> 后：</p>
-            <p>• <code>http://192.168.1.1/quiz/</code><br/>&nbsp;&nbsp;➔ <code>/var/www/html/quiz/index.html</code></p>
-            <p style="margin-top: 6px;">• <code>http://192.168.1.1/</code><br/>&nbsp;&nbsp;➔ <code>/var/www/html/index.html</code></p>
-          </div>
-        </div>
-
-        <div class="sim-box">
-          <div style="font-size: 13.5px; font-weight: 700; color: var(--emerald); margin-bottom: 8px;">🧪 实时 URL 映射模拟器（点击预设或输入任意 URL 测试）</div>
-          <div class="sim-presets">
-            <button class="preset-chip" onclick="setSimUrl('http://192.168.1.1/')">http://192.168.1.1/</button>
-            <button class="preset-chip" onclick="setSimUrl('http://192.168.1.1/baidu.html')">http://192.168.1.1/baidu.html</button>
-            <button class="preset-chip" onclick="setSimUrl('http://192.168.1.1/README.md')">http://192.168.1.1/README.md</button>
-            <button class="preset-chip" onclick="setSimUrl('http://192.168.1.1/quiz/')">http://192.168.1.1/quiz/</button>
-            <button class="preset-chip" onclick="setSimUrl('http://192.168.1.1:8080/')">http://192.168.1.1:8080/</button>
-          </div>
-          <div class="sim-input-row">
-            <input type="text" id="sim-url-input" class="sim-input" value="http://192.168.1.1/quiz/" oninput="runSim()" />
-          </div>
-          <div class="sim-output">
-            <div class="sim-item"><span>补全后完整 URL</span><strong id="sim-full" style="color: var(--sky);">http://192.168.1.1:80/quiz/index.html</strong></div>
-            <div class="sim-item"><span>服务器本地文件路径</span><strong id="sim-file" style="color: var(--emerald);">/var/www/html/quiz/index.html</strong></div>
-            <div class="sim-item"><span>需放行 UFW 防火墙端口</span><strong id="sim-ufw" style="color: var(--amber);">sudo ufw allow 80</strong></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Slide 5: 端口切换与防火墙排障 -->
-    <section class="slide" data-title="端口与防火墙排障">
-      <div>
-        <div class="slide-tag">04 · Ports &amp; Firewall Troubleshooting</div>
-        <h2>进阶实战：为什么本机能通，客户端却失败？</h2>
-        <p class="lead">结合部署命令，梳理本机 <code>127.0.0.1</code> 测试与客户端访问 <code>80</code> / <code>8080</code> 端口的关键差异：</p>
-
-        <div class="grid-2">
-          <div class="card">
-            <div class="card-title" style="color: var(--rose);">🚧 坑点 1：UFW 防火墙拦截外部请求</div>
-            <p style="margin-bottom: 10px;">
-              在服务端执行 <code>ncat -w1 -vz 127.0.0.1 80</code> 与 <code>curl http://127.0.0.1:80/</code> 走的是本地回环接口，不受外部防火墙拦截。
+        <!-- Slide 1: 封面 -->
+        <section class="slide cover-center active" data-title="封面总览">
+            <div class="hero-badge-box">N</div>
+            <div class="slide-tag">Nginx 静态网页部署实战</div>
+            <h1>URL 原理与<span>静态资源映射</span></h1>
+            <p class="lead" style="max-width: 640px; margin-bottom: 8px;">
+                从客户端浏览器输入地址到 Nginx 返回 <code>/var/www/html</code>
+                下的静态网页，<br>
+                一文掌握 <strong>默认补全规则</strong>、<strong>文件路径映射</strong>
+                与 <strong>端口防火墙放行</strong>。
             </p>
-            <p>
-              客户端改用服务端 IP 访问时会失败，必须执行：<br/>
-              <code>sudo ufw allow 80</code>
-            </p>
-          </div>
-
-          <div class="card">
-            <div class="card-title" style="color: var(--amber);">⚙️ 坑点 2：修改监听端口为 8080</div>
-            <p style="margin-bottom: 8px;">
-              将配置中的 <code>listen 80</code> 修改为 <code>listen 8080</code> 后，需完整执行三步：
-            </p>
-            <p>
-              1. 语法检查与热重载：<code>sudo nginx -t</code> &amp; <code>sudo nginx -s reload</code><br/>
-              2. 放行新端口：<code>sudo ufw allow 8080</code><br/>
-              3. 客户端访问需显式带端口：<code>http://服务端IP:8080/</code>
-            </p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Slide 6: 随堂 Quiz 复盘 -->
-    <section class="slide" data-title="随堂自测 Quiz">
-      <div>
-        <div class="quiz-header-bar">
-          <div>
-            <div class="slide-tag" style="margin-bottom: 8px;">05 · Interactive Quiz</div>
-            <h2>随堂自测：检验你的 URL 映射掌握程度</h2>
-          </div>
-          <button class="quiz-reset-btn" onclick="resetQuiz()">↺ 重置选项</button>
-        </div>
-
-        <div class="quiz-list">
-          <div class="quiz-card" id="q1">
-            <div class="quiz-q">1. 在浏览器输入 <code>http://www.baidu.com/</code>，实际补全后的完整请求地址是？</div>
-            <div class="quiz-opts">
-              <button class="opt-btn" onclick="answerQuiz('q1', this, false)">A. http://www.baidu.com:8080/index.html</button>
-              <button class="opt-btn" onclick="answerQuiz('q1', this, true)">B. http://www.baidu.com:80/index.html</button>
-              <button class="opt-btn" onclick="answerQuiz('q1', this, false)">C. http://www.baidu.com:443/home.html</button>
+            <div class="cover-pills">
+                <div class="cover-pill" onclick="goToSlide(1)">01 · URL 四大核心组成</div>
+                <div class="cover-pill" onclick="goToSlide(2)">02 · 端口与首页自动补全</div>
+                <div class="cover-pill" onclick="goToSlide(3)">03 · /var/www/html 映射实验</div>
+                <div class="cover-pill" onclick="goToSlide(4)">04 · 80 / 8080 端口与随堂 Quiz</div>
             </div>
-            <div class="quiz-feedback"></div>
-          </div>
+        </section>
 
-          <div class="quiz-card" id="q2">
-            <div class="quiz-q">2. Nginx 根目录为 <code>/var/www/html</code>，客户端访问 <code>http://192.168.1.1/quiz/</code> 会读取哪个文件？</div>
-            <div class="quiz-opts">
-              <button class="opt-btn" onclick="answerQuiz('q2', this, false)">A. /var/www/html/quiz.html</button>
-              <button class="opt-btn" onclick="answerQuiz('q2', this, true)">B. /var/www/html/quiz/index.html</button>
-              <button class="opt-btn" onclick="answerQuiz('q2', this, false)">C. /etc/nginx/quiz/index.html</button>
-            </div>
-            <div class="quiz-feedback"></div>
-          </div>
+        <!-- Slide 2: URL 结构拆解 -->
+        <section class="slide" data-title="URL 结构拆解">
+            <div>
+                <div class="slide-tag">01 · URL Anatomy</div>
+                <h2>一个完整的 URL 由哪些部分组成？</h2>
+                <p class="lead">点击下方地址中的任意彩色片段，查看该部分在 Nginx 部署实战中的作用：</p>
 
-          <div class="quiz-card" id="q3">
-            <div class="quiz-q">3. 把 Nginx 改为 <code>listen 8080</code> 并执行 <code>nginx -s reload</code> 后，外部浏览器无法访问 8080 端口，最可能漏了哪一步？</div>
-            <div class="quiz-opts">
-              <button class="opt-btn" onclick="answerQuiz('q3', this, true)">A. 未执行 sudo ufw allow 8080 开放防火墙端口</button>
-              <button class="opt-btn" onclick="answerQuiz('q3', this, false)">B. 没有重启 Ubuntu 操作系统</button>
-              <button class="opt-btn" onclick="answerQuiz('q3', this, false)">C. 没有重新安装 nginx 软件包</button>
+                <div class="url-anatomy">
+                    <span class="seg seg-proto" onclick="focusSegment(0)" title="点击查看协议说明">http://</span><span
+                        class="seg seg-host" onclick="focusSegment(1)" title="点击查看主机说明">192.168.1.1</span><span
+                        class="seg seg-port" onclick="focusSegment(2)" title="点击查看端口说明">:8080</span><span
+                        class="seg seg-path" onclick="focusSegment(3)" title="点击查看路径说明">/quiz/index.html</span>
+                </div>
+
+                <div class="grid-4" id="seg-cards">
+                    <div class="card">
+                        <div class="card-title" style="color: var(--sky);">① 协议 (Protocol)</div>
+                        <p>常见为 <code>http://</code>
+                            或 <code>https://</code>。决定数据传输规范以及浏览器默认的隐含端口号。</p>
+                    </div>
+                    <div class="card">
+                        <div class="card-title" style="color: var(--emerald);">② 主机 (Host)</div>
+                        <p>定位服务器地址。本机测试用回环地址 <code>127.0.0.1</code>，客户端访问则替换为服务端 IP。</p>
+                    </div>
+                    <div class="card">
+                        <div class="card-title" style="color: var(--amber);">③ 端口 (Port)</div>
+                        <p>区分同一台服务器上的不同服务。Nginx 默认监听 <code>80</code>，进阶实战可修改为 <code>8080</code>。</p>
+                    </div>
+                    <div class="card">
+                        <div class="card-title" style="color: var(--violet);">④ 资源路径 (Path)</div>
+                        <p>告诉 Nginx 要读取哪一个静态资源文件，例如 <code>/index.html</code>、<code>/README.md</code>
+                            或 <code>/quiz/</code>。</p>
+                    </div>
+                </div>
             </div>
-            <div class="quiz-feedback"></div>
-          </div>
+        </section>
+
+        <!-- Slide 3: 自动补全规则 -->
+        <section class="slide" data-title="自动补全规则">
+            <div>
+                <div class="slide-tag">02 · Auto Completion</div>
+                <h2>省略不写时，浏览器与 Nginx 如何自动补全？</h2>
+                <p class="lead">日常访问网站时很少手写端口号和 <code>index.html</code>，系统会自动执行两项默认补全：</p>
+
+                <div class="transform-row">
+                    <div>
+                        <div style="font-size: 12.5px; color: var(--text-muted); margin-bottom: 5px; font-weight: 600;">
+                            规则 A · 默认资源路径补全（目录末尾带 <code>/</code>）
+                        </div>
+                        <div class="url-box"><code>/</code>&nbsp;或&nbsp; <code>/quiz/</code></div>
+                    </div>
+                    <div class="arrow-badge">自动补全默认首页 ➔</div>
+                    <div class="url-box"><code>/index.html</code>&nbsp;或&nbsp; <code>/quiz/index.html</code></div>
+                </div>
+
+                <div class="transform-row">
+                    <div>
+                        <div style="font-size: 12.5px; color: var(--text-muted); margin-bottom: 5px; font-weight: 600;">
+                            规则 B · 默认 HTTP 端口与首页联合补全
+                        </div>
+                        <div class="url-box"><code>http://www.baidu.com/</code></div>
+                    </div>
+                    <div class="arrow-badge">补全 :80 与 index.html ➔</div>
+                    <div class="url-box"><code>http://www.baidu.com:80/index.html</code></div>
+                </div>
+
+                <div class="card" style="margin-top: 16px; background: var(--sky-bg); border-color: var(--sky-border);">
+                    <div class="card-title" style="color: var(--sky);">💡 实战操作对照</div>
+                    <p>当我们在服务端执行 <code>curl http://127.0.0.1:80/</code>
+                        或在浏览器直接输入 <code>http://服务端IP</code>
+                        时，Nginx 都会自动读取根目录下的 <code>index.html</code>
+                        返回给客户端。</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Slide 4: 静态资源映射与交互模拟器 -->
+        <section class="slide" data-title="静态资源映射">
+            <div>
+                <div class="slide-tag">03 · Static Resource Mapping</div>
+                <h2>静态资源映射：URL 如何对应服务器文件？</h2>
+                <p class="lead" style="margin-bottom: 14px;">Ubuntu/Debian 下 Nginx 默认静态根目录为
+                    <code>/var/www/html</code>，URL 路径会直接拼接到该目录后：
+                </p>
+
+                <div class="grid-2">
+                    <div class="card">
+                        <div class="card-title" style="color: var(--emerald);">📄 单文件资源映射</div>
+                        <p style="margin-bottom: 6px;">下载资源到 <code>/var/www/html/</code>
+                            后按文件名访问：</p>
+                        <p>• <code>http://192.168.1.1/baidu.html</code><br>&nbsp;&nbsp;➔
+                            <code>/var/www/html/baidu.html</code>
+                        </p>
+                        <p style="margin-top: 6px;">• <code>http://192.168.1.1/README.md</code><br>&nbsp;&nbsp;➔
+                            <code>/var/www/html/README.md</code>
+                        </p>
+                    </div>
+                    <div class="card">
+                        <div class="card-title" style="color: var(--violet);">📁 子目录默认首页映射</div>
+                        <p style="margin-bottom: 6px;">创建子目录 <code>sudo mkdir /var/www/html/quiz</code>
+                            后：</p>
+                        <p>• <code>http://192.168.1.1/quiz/</code><br>&nbsp;&nbsp;➔
+                            <code>/var/www/html/quiz/index.html</code>
+                        </p>
+                        <p style="margin-top: 6px;">• <code>http://192.168.1.1/</code><br>&nbsp;&nbsp;➔
+                            <code>/var/www/html/index.html</code>
+                        </p>
+                    </div>
+                </div>
+
+                <div class="sim-box">
+                    <div style="font-size: 13.5px; font-weight: 700; color: var(--emerald); margin-bottom: 8px;">🧪 实时
+                        URL 映射模拟器（点击预设或输入任意 URL 测试）</div>
+                    <div class="sim-presets">
+                        <button class="preset-chip"
+                            onclick="setSimUrl('http://192.168.1.1/')">http://192.168.1.1/</button>
+                        <button class="preset-chip"
+                            onclick="setSimUrl('http://192.168.1.1/baidu.html')">http://192.168.1.1/baidu.html</button>
+                        <button class="preset-chip"
+                            onclick="setSimUrl('http://192.168.1.1/README.md')">http://192.168.1.1/README.md</button>
+                        <button class="preset-chip"
+                            onclick="setSimUrl('http://192.168.1.1/quiz/')">http://192.168.1.1/quiz/</button>
+                        <button class="preset-chip"
+                            onclick="setSimUrl('http://192.168.1.1:8080/')">http://192.168.1.1:8080/</button>
+                    </div>
+                    <div class="sim-input-row">
+                        <input type="text" id="sim-url-input" class="sim-input" value="http://192.168.1.1/quiz/"
+                            oninput="runSim()">
+                    </div>
+                    <div class="sim-output">
+                        <div class="sim-item"><span>补全后完整 URL</span><strong id="sim-full"
+                                style="color: var(--sky);">http://192.168.1.1:80/quiz/index.html</strong></div>
+                        <div class="sim-item"><span>服务器本地文件路径</span><strong id="sim-file"
+                                style="color: var(--emerald);">/var/www/html/quiz/index.html</strong></div>
+                        <div class="sim-item"><span>需放行 UFW 防火墙端口</span><strong id="sim-ufw"
+                                style="color: var(--amber);">sudo ufw allow 80</strong></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Slide 5: 端口切换与防火墙排障 -->
+        <section class="slide" data-title="端口与防火墙排障">
+            <div>
+                <div class="slide-tag">04 · Ports &amp; Firewall Troubleshooting</div>
+                <h2>进阶实战：为什么本机能通，客户端却失败？</h2>
+                <p class="lead">结合部署命令，梳理本机 <code>127.0.0.1</code>
+                    测试与客户端访问 <code>80</code>
+                    / <code>8080</code>
+                    端口的关键差异：</p>
+
+                <div class="grid-2">
+                    <div class="card">
+                        <div class="card-title" style="color: var(--rose);">🚧 坑点 1：UFW 防火墙拦截外部请求</div>
+                        <p style="margin-bottom: 10px;">
+                            在服务端执行 <code>ncat -w1 -vz 127.0.0.1 80</code>
+                            与 <code>curl http://127.0.0.1:80/</code>
+                            走的是本地回环接口，不受外部防火墙拦截。
+                        </p>
+                        <p>
+                            客户端改用服务端 IP 访问时会失败，必须执行：<br>
+                            <code>sudo ufw allow 80</code>
+                        </p>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-title" style="color: var(--amber);">⚙️ 坑点 2：修改监听端口为 8080</div>
+                        <p style="margin-bottom: 8px;">
+                            将配置中的 <code>listen 80</code>
+                            修改为 <code>listen 8080</code>
+                            后，需完整执行三步：
+                        </p>
+                        <p>
+                            1. 语法检查与热重载：<code>sudo nginx -t</code>&amp; <code>sudo nginx -s reload</code><br>
+                            2. 放行新端口：<code>sudo ufw allow 8080</code><br>
+                            3. 客户端访问需显式带端口：<code>http://服务端IP:8080/</code>
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Slide 6: 随堂 Quiz 复盘 -->
+        <section class="slide" data-title="随堂自测 Quiz">
+            <div>
+                <div class="quiz-header-bar">
+                    <div>
+                        <div class="slide-tag" style="margin-bottom: 8px;">05 · Interactive Quiz</div>
+                        <h2>随堂自测：检验你的 URL 映射掌握程度</h2>
+                    </div>
+                    <button class="quiz-reset-btn" onclick="resetQuiz()">↺ 重置选项</button>
+                </div>
+
+                <div class="quiz-list">
+                    <div class="quiz-card" id="q1">
+                        <div class="quiz-q">1. 在浏览器输入 <code>http://www.baidu.com/</code>，实际补全后的完整请求地址是？</div>
+                        <div class="quiz-opts">
+                            <button class="opt-btn" onclick="answerQuiz('q1', this, false)">A.
+                                http://www.baidu.com:8080/index.html</button>
+                            <button class="opt-btn" onclick="answerQuiz('q1', this, true)">B.
+                                http://www.baidu.com:80/index.html</button>
+                            <button class="opt-btn" onclick="answerQuiz('q1', this, false)">C.
+                                http://www.baidu.com:443/home.html</button>
+                        </div>
+                        <div class="quiz-feedback"></div>
+                    </div>
+
+                    <div class="quiz-card" id="q2">
+                        <div class="quiz-q">2. Nginx 根目录为 <code>/var/www/html</code>，客户端访问
+                            <code>http://192.168.1.1/quiz/</code>
+                            会读取哪个文件？
+                        </div>
+                        <div class="quiz-opts">
+                            <button class="opt-btn" onclick="answerQuiz('q2', this, false)">A.
+                                /var/www/html/quiz.html</button>
+                            <button class="opt-btn" onclick="answerQuiz('q2', this, true)">B.
+                                /var/www/html/quiz/index.html</button>
+                            <button class="opt-btn" onclick="answerQuiz('q2', this, false)">C.
+                                /etc/nginx/quiz/index.html</button>
+                        </div>
+                        <div class="quiz-feedback"></div>
+                    </div>
+
+                    <div class="quiz-card" id="q3">
+                        <div class="quiz-q">3. 把 Nginx 改为 <code>listen 8080</code>
+                            并执行 <code>nginx -s reload</code>
+                            后，外部浏览器无法访问 8080 端口，最可能漏了哪一步？</div>
+                        <div class="quiz-opts">
+                            <button class="opt-btn" onclick="answerQuiz('q3', this, true)">A. 未执行 sudo ufw allow 8080
+                                开放防火墙端口</button>
+                            <button class="opt-btn" onclick="answerQuiz('q3', this, false)">B. 没有重启 Ubuntu 操作系统</button>
+                            <button class="opt-btn" onclick="answerQuiz('q3', this, false)">C. 没有重新安装 nginx 软件包</button>
+                        </div>
+                        <div class="quiz-feedback"></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer class="bottombar">
+        <div class="kbd-hint">快捷键：<span class="kbd-key">←</span>
+            <span class="kbd-key">→</span>
+            或 <span class="kbd-key">Space</span>
+            切换幻灯片
         </div>
-      </div>
-    </section>
+        <div class="nav-btns">
+            <button class="nav-btn" id="prev-btn" onclick="changeSlide(-1)">← 上一页</button>
+            <button class="nav-btn primary" id="next-btn" onclick="changeSlide(1)">下一页 →</button>
+        </div>
+    </footer>
 
-  </main>
+    <script>
+        const slides = document.querySelectorAll('.slide');
+        const dotsContainer = document.getElementById('slide-dots');
+        const indicator = document.getElementById('page-indicator');
+        const progressFill = document.getElementById('progress-fill');
+        const prevBtn = document.getElementById('prev-btn');
+        const nextBtn = document.getElementById('next-btn');
+        let current = 0;
 
-  <footer class="bottombar">
-    <div class="kbd-hint">快捷键：<span class="kbd-key">←</span> <span class="kbd-key">→</span> 或 <span class="kbd-key">Space</span> 切换幻灯片</div>
-    <div class="nav-btns">
-      <button class="nav-btn" id="prev-btn" onclick="changeSlide(-1)">← 上一页</button>
-      <button class="nav-btn primary" id="next-btn" onclick="changeSlide(1)">下一页 →</button>
-    </div>
-  </footer>
+        // 初始化顶部圆点（悬停显示对应页标题）
+        slides.forEach((slide, idx) => {
+            const btn = document.createElement('button');
+            btn.className = 'dot-btn' + (idx === 0 ? ' active' : '');
+            const title = slide.getAttribute('data-title') || `第 ${idx + 1} 页`;
+            btn.title = `${idx + 1}. ${title}`;
+            btn.setAttribute('aria-label', title);
+            btn.onclick = () => goToSlide(idx);
+            dotsContainer.appendChild(btn);
+        });
 
-  <script>
-    const slides = document.querySelectorAll('.slide');
-    const dotsContainer = document.getElementById('slide-dots');
-    const indicator = document.getElementById('page-indicator');
-    const progressFill = document.getElementById('progress-fill');
-    const prevBtn = document.getElementById('prev-btn');
-    const nextBtn = document.getElementById('next-btn');
-    let current = 0;
+        function goToSlide(index) {
+            if (index < 0 || index >= slides.length) return;
+            slides[current].classList.remove('active');
+            dotsContainer.children[current].classList.remove('active');
+            current = index;
+            slides[current].classList.add('active');
+            dotsContainer.children[current].classList.add('active');
 
-    // 初始化顶部圆点（悬停显示对应页标题）
-    slides.forEach((slide, idx) => {
-      const btn = document.createElement('button');
-      btn.className = 'dot-btn' + (idx === 0 ? ' active' : '');
-      const title = slide.getAttribute('data-title') || `第 ${idx + 1} 页`;
-      btn.title = `${idx + 1}. ${title}`;
-      btn.setAttribute('aria-label', title);
-      btn.onclick = () => goToSlide(idx);
-      dotsContainer.appendChild(btn);
-    });
-
-    function goToSlide(index) {
-      if (index < 0 || index >= slides.length) return;
-      slides[current].classList.remove('active');
-      dotsContainer.children[current].classList.remove('active');
-      current = index;
-      slides[current].classList.add('active');
-      dotsContainer.children[current].classList.add('active');
-
-      const total = slides.length;
-      indicator.textContent = `${String(current + 1).padStart(2, '0')} / ${String(total).padStart(2, '0')}`;
-      progressFill.style.width = `${((current + 1) / total) * 100}%`;
-      prevBtn.disabled = current === 0;
-      nextBtn.disabled = current === total - 1;
-    }
-
-    function changeSlide(delta) {
-      goToSlide(current + delta);
-    }
-
-    // 键盘翻页
-    document.addEventListener('keydown', (e) => {
-      if (document.activeElement.tagName === 'INPUT') return;
-      if (e.key === 'ArrowRight' || e.key === ' ') {
-        e.preventDefault();
-        changeSlide(1);
-      } else if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        changeSlide(-1);
-      }
-    });
-
-    // 第 2 页点击 URL 片段高亮对应说明卡片
-    function focusSegment(idx) {
-      const segs = document.querySelectorAll('.url-anatomy .seg');
-      const cards = document.querySelectorAll('#seg-cards .card');
-      segs.forEach((s, i) => s.classList.toggle('active', i === idx));
-      cards.forEach((c, i) => c.classList.toggle('highlight-card', i === idx));
-    }
-
-    // URL 映射模拟器
-    function setSimUrl(val) {
-      document.getElementById('sim-url-input').value = val;
-      runSim();
-    }
-
-    function runSim() {
-      const raw = document.getElementById('sim-url-input').value.trim();
-      const fullEl = document.getElementById('sim-full');
-      const fileEl = document.getElementById('sim-file');
-      const ufwEl = document.getElementById('sim-ufw');
-
-      try {
-        const normalizedInput = /^[a-zA-Z]+:\/\//.test(raw) ? raw : 'http://' + raw;
-        const u = new URL(normalizedInput);
-        const defaultPort = u.protocol === 'https:' ? '443' : '80';
-        const port = u.port || defaultPort;
-        let path = u.pathname || '/';
-        if (path.endsWith('/')) {
-          path += 'index.html';
+            const total = slides.length;
+            indicator.textContent = `${String(current + 1).padStart(2, '0')} / ${String(total).padStart(2, '0')}`;
+            progressFill.style.width = `${((current + 1) / total) * 100}%`;
+            prevBtn.disabled = current === 0;
+            nextBtn.disabled = current === total - 1;
         }
-        fullEl.textContent = `${u.protocol}//${u.hostname}:${port}${path}`;
-        fileEl.textContent = `/var/www/html${path}`;
-        ufwEl.textContent = `sudo ufw allow ${port}`;
-      } catch (err) {
-        fullEl.textContent = '请输入合法的 URL 格式（如 http://192.168.1.1/）';
-        fileEl.textContent = '-';
-        ufwEl.textContent = '-';
-      }
-    }
 
-    // Quiz 交互逻辑
-    const quizExplanations = {
-      q1: '✅ 解析：HTTP 协议默认端口为 80，路径 / 会自动补全为默认首页 /index.html。',
-      q2: '✅ 解析：URL 路径 /quiz/ 映射到 /var/www/html/quiz/ 目录，并自动补全 index.html。',
-      q3: '✅ 解析：新增或更换对外服务端口后，必须使用 sudo ufw allow 8080 放行防火墙流量。'
-    };
+        function changeSlide(delta) {
+            goToSlide(current + delta);
+        }
 
-    function answerQuiz(qId, btn, isCorrect) {
-      const card = document.getElementById(qId);
-      const buttons = card.querySelectorAll('.opt-btn');
-      buttons.forEach(b => b.classList.remove('correct', 'wrong'));
-      btn.classList.add(isCorrect ? 'correct' : 'wrong');
-      const fb = card.querySelector('.quiz-feedback');
-      fb.style.display = 'block';
-      if (!isCorrect) {
-        fb.style.color = '#e11d48';
-        fb.textContent = '❌ 再想想看哦，点击其他选项试试！';
-      } else {
-        fb.style.color = '#059669';
-        fb.textContent = quizExplanations[qId];
-      }
-    }
+        // 键盘翻页
+        document.addEventListener('keydown', (e) => {
+            if (document.activeElement.tagName === 'INPUT') return;
+            if (e.key === 'ArrowRight' || e.key === ' ') {
+                e.preventDefault();
+                changeSlide(1);
+            } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                changeSlide(-1);
+            }
+        });
 
-    function resetQuiz() {
-      document.querySelectorAll('.opt-btn').forEach(b => b.classList.remove('correct', 'wrong'));
-      document.querySelectorAll('.quiz-feedback').forEach(fb => {
-        fb.style.display = 'none';
-        fb.textContent = '';
-      });
-    }
+        // 第 2 页点击 URL 片段高亮对应说明卡片
+        function focusSegment(idx) {
+            const segs = document.querySelectorAll('.url-anatomy .seg');
+            const cards = document.querySelectorAll('#seg-cards .card');
+            segs.forEach((s, i) => s.classList.toggle('active', i === idx));
+            cards.forEach((c, i) => c.classList.toggle('highlight-card', i === idx));
+        }
 
-    goToSlide(0);
-    runSim();
-  </script>
+        // URL 映射模拟器
+        function setSimUrl(val) {
+            document.getElementById('sim-url-input').value = val;
+            runSim();
+        }
+
+        function runSim() {
+            const raw = document.getElementById('sim-url-input').value.trim();
+            const fullEl = document.getElementById('sim-full');
+            const fileEl = document.getElementById('sim-file');
+            const ufwEl = document.getElementById('sim-ufw');
+
+            try {
+                const normalizedInput = /^[a-zA-Z]+:\/\//.test(raw) ? raw : 'http://' + raw;
+                const u = new URL(normalizedInput);
+                const defaultPort = u.protocol === 'https:' ? '443' : '80';
+                const port = u.port || defaultPort;
+                let path = u.pathname || '/';
+                if (path.endsWith('/')) {
+                    path += 'index.html';
+                }
+                fullEl.textContent = `${u.protocol}//${u.hostname}:${port}${path}`;
+                fileEl.textContent = `/var/www/html${path}`;
+                ufwEl.textContent = `sudo ufw allow ${port}`;
+            } catch (err) {
+                fullEl.textContent = '请输入合法的 URL 格式（如 http://192.168.1.1/）';
+                fileEl.textContent = '-';
+                ufwEl.textContent = '-';
+            }
+        }
+
+        // Quiz 交互逻辑
+        const quizExplanations = {
+            q1: '✅ 解析：HTTP 协议默认端口为 80，路径 / 会自动补全为默认首页 /index.html。',
+            q2: '✅ 解析：URL 路径 /quiz/ 映射到 /var/www/html/quiz/ 目录，并自动补全 index.html。',
+            q3: '✅ 解析：新增或更换对外服务端口后，必须使用 sudo ufw allow 8080 放行防火墙流量。'
+        };
+
+        function answerQuiz(qId, btn, isCorrect) {
+            const card = document.getElementById(qId);
+            const buttons = card.querySelectorAll('.opt-btn');
+            buttons.forEach(b => b.classList.remove('correct', 'wrong'));
+            btn.classList.add(isCorrect ? 'correct' : 'wrong');
+            const fb = card.querySelector('.quiz-feedback');
+            fb.style.display = 'block';
+            if (!isCorrect) {
+                fb.style.color = '#e11d48';
+                fb.textContent = '❌ 再想想看哦，点击其他选项试试！';
+            } else {
+                fb.style.color = '#059669';
+                fb.textContent = quizExplanations[qId];
+            }
+        }
+
+        function resetQuiz() {
+            document.querySelectorAll('.opt-btn').forEach(b => b.classList.remove('correct', 'wrong'));
+            document.querySelectorAll('.quiz-feedback').forEach(fb => {
+                fb.style.display = 'none';
+                fb.textContent = '';
+            });
+        }
+
+        goToSlide(0);
+        runSim();
+    </script>
 </body>
+
 </html>
