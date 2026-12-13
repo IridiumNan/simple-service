@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+	<head>
+		<meta charset="UTF-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1.0">
+		<title>Nginx 静态资源部署成功</title>
+		<style>
+			:root {
+				--bg-dark: #070b14;
+				--card-bg: rgba(15, 23, 42, 0.72);
+				--border-glow: rgba(16, 185, 129, 0.3);
+				--nginx-green: #009639;
+				--emerald: #10b981;
+				--emerald-light: #34d399;
+				--text-main: #f8fafc;
+				--text-muted: #94a3b8;
+			}
+			
+			* {
+				box-sizing: border-box;
+				margin: 0;
+				padding: 0;
+			}
+			
+			body {
+				min-height: 100vh;
+				font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+				background-color: var(--bg-dark);
+				background-image:
+				radial-gradient(circle at 20% 20%, rgba(0, 150, 57, 0.18) 0%, transparent 45%),
+				radial-gradient(circle at 80% 80%, rgba(16, 185, 129, 0.14) 0%, transparent 45%),
+				linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+				linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+				background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+				color: var(--text-main);
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				padding: 24px;
+				overflow-x: hidden;
+			}
+			
+			#confetti-canvas {
+				position: fixed;
+				inset: 0;
+				pointer-events: none;
+				z-index: 50;
+			}
+			
+			.container {
+				width: 100%;
+				max-width: 780px;
+				background: var(--card-bg);
+				backdrop-filter: blur(16px);
+				-webkit-backdrop-filter: blur(16px);
+				border: 1px solid var(--border-glow);
+				border-radius: 24px;
+				padding: 40px 36px;
+				box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.7), 0 0 40px rgba(16, 185, 129, 0.08);
+				animation: floatUp 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+				position: relative;
+				z-index: 10;
+			}
+			
+			@keyframes floatUp {
+				from {
+					opacity: 0;
+					transform: translateY(24px) scale(0.98);
+				}
+				
+				to {
+					opacity: 1;
+					transform: translateY(0) scale(1);
+				}
+			}
+			
+			.header {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				flex-wrap: wrap;
+				gap: 12px;
+				margin-bottom: 28px;
+			}
+			
+			.status-badge {
+				display: inline-flex;
+				align-items: center;
+				gap: 8px;
+				background: rgba(16, 185, 129, 0.12);
+				border: 1px solid rgba(16, 185, 129, 0.35);
+				color: var(--emerald-light);
+				padding: 6px 14px;
+				border-radius: 999px;
+				font-size: 13px;
+				font-weight: 600;
+				letter-spacing: 0.4px;
+			}
+			
+			.pulse-dot {
+				width: 8px;
+				height: 8px;
+				background: var(--emerald-light);
+				border-radius: 50%;
+				box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.7);
+				animation: pulse 1.8s infinite;
+			}
+			
+			@keyframes pulse {
+				0% {
+					box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.7);
+				}
+				
+				70% {
+					box-shadow: 0 0 0 10px rgba(52, 211, 153, 0);
+				}
+				
+				100% {
+					box-shadow: 0 0 0 0 rgba(52, 211, 153, 0);
+				}
+			}
+			
+			.clock {
+				font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+				font-size: 14px;
+				color: var(--text-muted);
+				background: rgba(255, 255, 255, 0.04);
+				padding: 6px 12px;
+				border-radius: 8px;
+				border: 1px solid rgba(255, 255, 255, 0.06);
+			}
+			
+			.hero {
+				text-align: center;
+				margin-bottom: 32px;
+			}
+			
+			.nginx-logo {
+				width: 64px;
+				height: 64px;
+				margin: 0 auto 16px;
+				background: linear-gradient(135deg, var(--nginx-green), var(--emerald));
+				border-radius: 18px;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				font-size: 32px;
+				font-weight: 800;
+				color: #fff;
+				box-shadow: 0 10px 25px rgba(0, 150, 57, 0.4);
+				transform: rotate(-3deg);
+				transition: transform 0.3s ease;
+			}
+			
+			.nginx-logo:hover {
+				transform: rotate(0deg) scale(1.06);
+			}
+			
+			h1 {
+				font-size: clamp(26px, 4vw, 34px);
+				font-weight: 800;
+				letter-spacing: -0.5px;
+				margin-bottom: 10px;
+				background: linear-gradient(to right, #ffffff, #a7f3d0);
+				-webkit-background-clip: text;
+				-webkit-text-fill-color: transparent;
+			}
+			
+			.subtitle {
+				color: var(--text-muted);
+				font-size: 15px;
+				line-height: 1.6;
+			}
+			
+			.grid {
+				display: grid;
+				grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+				gap: 14px;
+				margin-bottom: 28px;
+			}
+			
+			.metric-card {
+				background: rgba(255, 255, 255, 0.03);
+				border: 1px solid rgba(255, 255, 255, 0.07);
+				border-radius: 14px;
+				padding: 16px;
+				transition: border-color 0.25s, transform 0.25s;
+			}
+			
+			.metric-card:hover {
+				border-color: rgba(16, 185, 129, 0.4);
+				transform: translateY(-2px);
+			}
+			
+			.metric-label {
+				font-size: 12px;
+				color: var(--text-muted);
+				text-transform: uppercase;
+				letter-spacing: 0.6px;
+				margin-bottom: 6px;
+			}
+			
+			.metric-value {
+				font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+				font-size: 15px;
+				font-weight: 600;
+				color: #e2e8f0;
+				word-break: break-all;
+			}
+			
+			.metric-value.highlight {
+				color: var(--emerald-light);
+			}
+			
+			.terminal {
+				background: #04070d;
+				border: 1px solid rgba(255, 255, 255, 0.08);
+				border-radius: 12px;
+				padding: 14px 18px;
+				font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+				font-size: 13px;
+				color: #cbd5e1;
+				margin-bottom: 28px;
+				line-height: 1.6;
+			}
+			
+			.terminal-header {
+				display: flex;
+				gap: 6px;
+				margin-bottom: 10px;
+			}
+			
+			.dot {
+				width: 10px;
+				height: 10px;
+				border-radius: 50%;
+			}
+			
+			.dot.red {
+				background: #ef4444;
+			}
+			
+			.dot.yellow {
+				background: #f59e0b;
+			}
+			
+			.dot.green {
+				background: #10b981;
+			}
+			
+			.log-line {
+				opacity: 0.9;
+			}
+			
+			.log-green {
+				color: var(--emerald-light);
+			}
+			
+			.log-cyan {
+				color: #38bdf8;
+			}
+			
+			.actions {
+				display: flex;
+				justify-content: center;
+				gap: 12px;
+				flex-wrap: wrap;
+			}
+			
+			button {
+				cursor: pointer;
+				border: none;
+				border-radius: 12px;
+				padding: 13px 24px;
+				font-size: 15px;
+				font-weight: 600;
+				transition: all 0.2s ease;
+				display: inline-flex;
+				align-items: center;
+				gap: 8px;
+			}
+			
+			.btn-primary {
+				background: linear-gradient(135deg, var(--nginx-green), var(--emerald));
+				color: white;
+				box-shadow: 0 8px 20px rgba(16, 185, 129, 0.3);
+			}
+			
+			.btn-primary:hover {
+				transform: translateY(-2px);
+				box-shadow: 0 12px 26px rgba(16, 185, 129, 0.45);
+			}
+			
+			.btn-primary:active {
+				transform: translateY(0);
+			}
+			
+			.btn-secondary {
+				background: rgba(255, 255, 255, 0.06);
+				color: #e2e8f0;
+				border: 1px solid rgba(255, 255, 255, 0.12);
+			}
+			
+			.btn-secondary:hover {
+				background: rgba(255, 255, 255, 0.1);
+			}
+		</style>
+	</head>
+
+	<body>
+		<canvas id="confetti-canvas"></canvas>
+
+		<main class="container">
+			<div class="header">
+				<div class="status-badge">
+					<span class="pulse-dot"></span>
+					<span>HTTP 200 OK · NGINX ACTIVE</span>
+				</div>
+				<div class="clock" id="live-clock">--:--:--</div>
+			</div>
+
+			<section class="hero">
+				<div class="nginx-logo">N</div>
+				<h1>Nginx 静态站点部署成功</h1>
+				<p class="subtitle">当前页面由 Nginx 高性能静态资源引擎直接分发，零后端依赖，毫秒级响应。</p>
+			</section>
+
+			<section class="grid">
+				<div class="metric-card">
+					<div class="metric-label">访问主机与端口 (Host)</div>
+					<div class="metric-value highlight" id="info-host">检测中...</div>
+				</div>
+				<div class="metric-card">
+					<div class="metric-label">路由匹配路径 (Location)</div>
+					<div class="metric-value" id="info-path">/</div>
+				</div>
+				<div class="metric-card">
+					<div class="metric-label">传输协议 (Protocol)</div>
+					<div class="metric-value" id="info-protocol">HTTP</div>
+				</div>
+			</section>
+
+			<div class="terminal">
+				<div class="terminal-header">
+					<span class="dot red"></span>
+					<span class="dot yellow"></span>
+					<span class="dot green"></span>
+				</div>
+				<div id="terminal-logs">
+					<div class="log-line"><span class="log-green">[READY]</span>
+					静态资源 <code>index.html</code>
+					已成功加载。</div>
+					<div class="log-line"><span class="log-cyan">[INFO]</span>
+					点击下方按钮可模拟并发请求并触发状态庆祝。</div>
+				</div>
+			</div>
+
+			<div class="actions">
+				<button class="btn-primary" onclick="triggerCelebrate()">🎉 模拟请求测试 & 庆祝</button>
+				<button class="btn-secondary" onclick="location.reload()">刷新重载页面</button>
+			</div>
+		</main>
+
+		<script>
+			// 1. 实时读取当前访问环境参数（便于演示修改端口、域名或子路径后的变化）
+			document.getElementById('info-host').textContent = window.location.host || 'localhost (本地文件预览)';
+			document.getElementById('info-path').textContent = window.location.pathname;
+			document.getElementById('info-protocol').textContent = window.location.protocol.replace(':', '').toUpperCase();
+
+			// 2. 实时时钟
+			function updateClock() {
+				const now = new Date();
+				document.getElementById('live-clock').textContent = now.toLocaleTimeString('zh-CN', {hour12: false});
+			}
+			updateClock();
+			setInterval(updateClock, 1000);
+
+			// 3. 交互式终端日志 + 礼花特效
+			let reqCount = 1;
+			function triggerCelebrate() {
+				reqCount++;
+				const latency = (Math.random() * 0.45 + 0.12).toFixed(2);
+				const logs = document.getElementById('terminal-logs');
+				logs.innerHTML = `
+				<div class="log-line"><span class="log-green">[200 OK]</span> GET ${window.location.pathname} — 响应耗时 <span class="log-green">${latency} ms</span> (累计请求 #${reqCount})</div>
+				<div class="log-line"><span class="log-cyan">[CACHE]</span> Static asset served directly from Nginx worker process.</div>
+				`;
+				launchConfetti();
+			}
+
+			// 4. 轻量原生 Canvas 礼花粒子引擎
+			const canvas = document.getElementById('confetti-canvas');
+			const ctx = canvas.getContext('2d');
+			let particles = [];
+
+			function resizeCanvas() {
+				canvas.width = window.innerWidth;
+				canvas.height = window.innerHeight;
+			}
+			window.addEventListener('resize', resizeCanvas);
+			resizeCanvas();
+
+			function launchConfetti() {
+				const colors = ['#10b981', '#34d399', '#38bdf8', '#fbbf24', '#f472b6', '#ffffff'];
+				for (let i = 0; i < 75; i++) {
+					particles.push({
+						x: canvas.width / 2,
+						y: canvas.height * 0.65,
+						vx: (Math.random() - 0.5) * 16,
+						vy: (Math.random() - 1) * 15 - 4,
+						size: Math.random() * 7 + 4,
+						color: colors[Math.floor(Math.random() * colors.length)],
+						alpha: 1,
+						rotation: Math.random() * 360,
+						vRot: (Math.random() - 0.5) * 12
+					});
+			}
+			if (particles.length <= 75) requestAnimationFrame(renderConfetti);
+		}
+
+		function renderConfetti() {
+			ctx.clearRect(0, 0, canvas.width, canvas.height);
+			particles.forEach((p, index) => {
+				p.x += p.vx;
+				p.y += p.vy;
+				p.vy += 0.45; // 重力
+				p.alpha -= 0.014;
+				p.rotation += p.vRot;
+
+				if (p.alpha <= 0) {
+					particles.splice(index, 1);
+					return;
+				}
+
+				ctx.save();
+				ctx.globalAlpha = p.alpha;
+				ctx.translate(p.x, p.y);
+				ctx.rotate((p.rotation * Math.PI) / 180);
+				ctx.fillStyle = p.color;
+				ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
+				ctx.restore();
+			});
+
+		if (particles.length > 0) {
+			requestAnimationFrame(renderConfetti);
+		}
+	}
+
+	// 页面首次打开自动放一轮小礼花
+	window.addEventListener('load', () => setTimeout(launchConfetti, 350));
+		</script>
+	</body>
+</html>
