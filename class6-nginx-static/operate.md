@@ -59,10 +59,59 @@ sudo curl https://www.baidu.com -o /var/www/html/baidu.html
 下载提供的静态测试页面
 
 ```sh
-# TODO:
+sudo curl https://gitee.com/cai-zixiang_hainan/simple-service/raw/main/class6-nginx-static/index.html -o /var/www/html/index.html
 ```
 
-- 客户端访问测试
-- 修改资源之后访问
+- 客户端访问并自测quiz进行复盘
 
 ---
+
+## 进阶操作
+
+- 修改监听端口为 8080
+
+```nginx
+# Default server configuration
+#
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    ...
+}
+```
+
+listen 80 修改为 listen 8080
+
+```nginx
+# Default server configuration
+#
+server {
+    listen 8080 default_server;
+    listen [::]:8080 default_server;
+    ...
+}
+```
+
+- nginx重载
+
+```sh
+# 先检查语法
+sudo nginx -t
+
+# 进行热重载
+sudo nginx -s reload
+```
+
+- 进行服务端内部访问测试
+
+```sh
+curl http://127.0.0.1:8080/
+```
+
+- 开放 8080 端口
+
+```sh
+sudo ufw allow 8080
+```
+
+- 客户端在浏览器上分别访问 80 和 8080 端口查看效果
