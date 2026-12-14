@@ -18,14 +18,14 @@
 - [class0-introduce](./class0-introduce/outline.md) — 系列介绍
 - [class1-overview](./class1-overview/outline.md) — 网络交互流程分析
 - [class2-network-tools](./class2-network-tools/operate.md) — `ping` / `ncat` / `curl` 网络工具使用
-- class3-virtual-machine-install — Ubuntu Server 虚拟机安装
-- class4-server-deploy-process — 服务端部署流程
+- [class3-virtual-machine-install](./class3-virtual-machine-install/operate.md) — Ubuntu Server 虚拟机安装
+- [class4-server-deploy-process](./class4-server-deploy-process/outline.md) — 服务端部署流程
 
 **核心实操**
 
-- class5-ssh-connect — SSH 远程连接服务器
-- class6-nginx-static — Nginx 静态网页
-- class7-file-server — 文件传输服务（vsftpd + FileZilla）
+- [class5-ssh-connect](./class5-ssh-connect/operate.md) — SSH 远程连接服务器
+- [class6-nginx-static](./class6-nginx-static/operate.md) — Nginx 静态网页
+- [class7-file-server](./class7-file-server/operate.md) — 文件传输服务（vsftpd + FileZilla）
 
 **扩展部分**
 
