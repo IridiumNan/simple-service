@@ -110,8 +110,7 @@ sudo chown -R 你的用户名 /srv/ftp/public
 使用 curl 下载到上节课部署的 `/var/www/html/quiz/` 目录当中
 
 ```sh
-# TODO:
-sudo curl -fsSL   -o /var/www/html/quiz/class7.html
+sudo curl -fsSL  https://gitee.com/cai-zixiang_hainan/simple-service/raw/main/class7-file-server/index.html -o /var/www/html/quiz/class7.html
 ```
 
 然后打开浏览器访问网页 `http://服务器ip:8080/quiz/class7.html` 进行作答
