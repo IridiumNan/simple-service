@@ -1,0 +1,1849 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+	<head>
+		<meta charset="UTF-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1.0">
+		<title>Class 7：Linux Vsftpd 配置与 FTP 客户端连接测验</title>
+		<style>
+			/* ==========================================================================
+			设计令牌与全局重置（零外部依赖，适配内网离线环境）
+			========================================================================== */
+			:root {
+				--bg-page: #f8fafc;
+				--bg-card: #ffffff;
+				--bg-subtle: #f1f5f9;
+				--bg-code: #0f172a;
+				--text-primary: #1e293b;
+				--text-secondary: #475569;
+				--text-muted: #64748b;
+				--border-color: #e2e8f0;
+				--border-strong: #cbd5e1;
+				--accent: #2563eb;
+				--accent-hover: #1d4ed8;
+				--accent-light: #eff6ff;
+				--accent-border: #93c5fd;
+				--success: #16a34a;
+				--success-bg: #f0fdf4;
+				--success-border: #86efac;
+				--danger: #dc2626;
+				--danger-bg: #fef2f2;
+				--danger-border: #fca5a5;
+				--warning: #d97706;
+				--warning-bg: #fffbeb;
+				--shadow-sm: 0 1px 2px 0 rgba(15, 23, 42, 0.05);
+				--shadow-md: 0 4px 6px -1px rgba(15, 23, 42, 0.07), 0 2px 4px -2px rgba(15, 23, 42, 0.05);
+				--shadow-lg: 0 10px 15px -3px rgba(15, 23, 42, 0.08), 0 4px 6px -4px rgba(15, 23, 42, 0.04);
+				--radius-sm: 8px;
+				--radius-md: 12px;
+				--radius-lg: 16px;
+				--font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+				--font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+			}
+			
+			* {
+				box-sizing: border-box;
+				margin: 0;
+				padding: 0;
+			}
+			
+			body {
+				font-family: var(--font-sans);
+				background-color: var(--bg-page);
+				color: var(--text-primary);
+				line-height: 1.6;
+				-webkit-font-smoothing: antialiased;
+				padding-bottom: 4rem;
+			}
+			
+			/* ==========================================================================
+			顶部固定进度栏
+			========================================================================== */
+			.sticky-header {
+				position: sticky;
+				top: 0;
+				z-index: 50;
+				background: rgba(255, 255, 255, 0.92);
+				backdrop-filter: blur(8px);
+				border-bottom: 1px solid var(--border-color);
+				box-shadow: var(--shadow-sm);
+			}
+			
+			.sticky-inner {
+				max-width: 920px;
+				margin: 0 auto;
+				padding: 0.75rem 1.25rem;
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				gap: 1rem;
+			}
+			
+			.brand-badge {
+				display: inline-flex;
+				align-items: center;
+				gap: 0.5rem;
+				font-weight: 700;
+				font-size: 0.95rem;
+				color: var(--text-primary);
+			}
+			
+			.brand-dot {
+				width: 10px;
+				height: 10px;
+				border-radius: 50%;
+				background: var(--accent);
+				box-shadow: 0 0 0 3px var(--accent-light);
+			}
+			
+			.progress-wrapper {
+				display: flex;
+				align-items: center;
+				gap: 0.75rem;
+				flex: 1;
+				max-width: 340px;
+				justify-content: flex-end;
+			}
+			
+			.progress-track {
+				flex: 1;
+				height: 8px;
+				background: var(--bg-subtle);
+				border-radius: 999px;
+				overflow: hidden;
+				border: 1px solid var(--border-color);
+			}
+			
+			.progress-fill {
+				height: 100%;
+				width: 0%;
+				background: linear-gradient(90deg, #3b82f6, #2563eb);
+				border-radius: 999px;
+				transition: width 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+			}
+			
+			.progress-text {
+				font-size: 0.85rem;
+				font-weight: 600;
+				color: var(--text-secondary);
+				white-space: nowrap;
+				font-variant-numeric: tabular-nums;
+			}
+			
+			/* ==========================================================================
+			主容器与卡片通用样式
+			========================================================================== */
+			.container {
+				max-width: 920px;
+				margin: 0 auto;
+				padding: 1.5rem 1.25rem 0;
+			}
+			
+			.card {
+				background: var(--bg-card);
+				border: 1px solid var(--border-color);
+				border-radius: var(--radius-lg);
+				box-shadow: var(--shadow-md);
+				padding: 1.5rem;
+				margin-bottom: 1.5rem;
+				transition: border-color 0.2s ease, box-shadow 0.2s ease;
+			}
+			
+			/* ==========================================================================
+			测验头部与服务器背景信息面板
+			========================================================================== */
+			.hero-card {
+				border-top: 4px solid var(--accent);
+			}
+			
+			.hero-top {
+				display: flex;
+				flex-wrap: wrap;
+				justify-content: space-between;
+				align-items: flex-start;
+				gap: 1rem;
+				margin-bottom: 1.25rem;
+			}
+			
+			.course-tag {
+				display: inline-block;
+				font-size: 0.78rem;
+				font-weight: 700;
+				letter-spacing: 0.04em;
+				text-transform: uppercase;
+				color: var(--accent);
+				background: var(--accent-light);
+				padding: 0.25rem 0.65rem;
+				border-radius: 999px;
+				margin-bottom: 0.5rem;
+			}
+			
+			h1 {
+				font-size: 1.55rem;
+				font-weight: 800;
+				color: var(--text-primary);
+				line-height: 1.3;
+			}
+			
+			.subtitle {
+				color: var(--text-secondary);
+				font-size: 0.92rem;
+				margin-top: 0.35rem;
+			}
+			
+			.env-panel {
+				background: var(--bg-subtle);
+				border: 1px solid var(--border-color);
+				border-radius: var(--radius-md);
+				padding: 1rem 1.15rem;
+			}
+			
+			.env-header {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				margin-bottom: 0.75rem;
+				font-size: 0.85rem;
+				font-weight: 700;
+				color: var(--text-secondary);
+			}
+			
+			.env-grid {
+				display: grid;
+				grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+				gap: 0.75rem;
+			}
+			
+			.env-item {
+				background: var(--bg-card);
+				border: 1px solid var(--border-color);
+				border-radius: var(--radius-sm);
+				padding: 0.65rem 0.85rem;
+				display: flex;
+				flex-direction: column;
+				gap: 0.25rem;
+			}
+			
+			.env-label {
+				font-size: 0.75rem;
+				color: var(--text-muted);
+				font-weight: 600;
+			}
+			
+			.env-value-row {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				gap: 0.5rem;
+			}
+			
+			.env-code {
+				font-family: var(--font-mono);
+				font-size: 0.92rem;
+				font-weight: 700;
+				color: var(--text-primary);
+			}
+			
+			.copy-pill {
+				appearance: none;
+				border: 1px solid var(--border-strong);
+				background: var(--bg-subtle);
+				color: var(--text-secondary);
+				font-size: 0.72rem;
+				font-weight: 600;
+				padding: 0.2rem 0.5rem;
+				border-radius: 6px;
+				cursor: pointer;
+				transition: all 0.15s ease;
+			}
+			
+			.copy-pill:hover {
+				background: var(--accent-light);
+				color: var(--accent);
+				border-color: var(--accent-border);
+			}
+			
+			.copy-pill.copied {
+				background: var(--success-bg);
+				color: var(--success);
+				border-color: var(--success-border);
+			}
+			
+			.dir-arch {
+				margin-top: 0.75rem;
+				padding-top: 0.75rem;
+				border-top: 1px dashed var(--border-strong);
+				display: flex;
+				flex-wrap: wrap;
+				gap: 0.65rem;
+				font-size: 0.83rem;
+				color: var(--text-secondary);
+			}
+			
+			.dir-badge {
+				display: inline-flex;
+				align-items: center;
+				gap: 0.4rem;
+				background: var(--bg-card);
+				border: 1px solid var(--border-color);
+				padding: 0.3rem 0.65rem;
+				border-radius: 6px;
+			}
+			
+			.dir-badge code {
+				font-family: var(--font-mono);
+				font-weight: 700;
+				color: var(--accent);
+			}
+			
+			/* ==========================================================================
+			成绩摘要横幅（提交后显示）
+			========================================================================== */
+			.result-banner {
+				display: none;
+				border-radius: var(--radius-lg);
+				padding: 1.35rem 1.5rem;
+				margin-bottom: 1.5rem;
+				border: 1px solid var(--border-color);
+				box-shadow: var(--shadow-lg);
+				animation: slideDown 0.3s ease;
+			}
+			
+			.result-banner.visible {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				justify-content: space-between;
+				gap: 1rem;
+			}
+			
+			.result-banner.high {
+				background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%);
+				border-color: var(--success-border);
+			}
+			
+			.result-banner.mid {
+				background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
+				border-color: var(--accent-border);
+			}
+			
+			.result-banner.low {
+				background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+				border-color: #fcd34d;
+			}
+			
+			.score-display {
+				display: flex;
+				align-items: baseline;
+				gap: 0.5rem;
+			}
+			
+			.score-num {
+				font-size: 2.35rem;
+				font-weight: 800;
+				line-height: 1;
+				font-variant-numeric: tabular-nums;
+			}
+			
+			.result-banner.high .score-num {
+				color: var(--success);
+			}
+			
+			.result-banner.mid .score-num {
+				color: var(--accent);
+			}
+			
+			.result-banner.low .score-num {
+				color: var(--warning);
+			}
+			
+			.score-meta {
+				font-size: 0.9rem;
+				font-weight: 600;
+				color: var(--text-secondary);
+			}
+			
+			.result-comment {
+				font-size: 0.98rem;
+				font-weight: 700;
+				color: var(--text-primary);
+			}
+			
+			/* ==========================================================================
+			题目卡片与选项样式
+			========================================================================== */
+			.q-header {
+				display: flex;
+				align-items: flex-start;
+				justify-content: space-between;
+				gap: 0.75rem;
+				margin-bottom: 1rem;
+			}
+			
+			.q-title-wrap {
+				display: flex;
+				align-items: flex-start;
+				gap: 0.65rem;
+			}
+			
+			.q-num {
+				flex-shrink: 0;
+				display: inline-flex;
+				align-items: center;
+				justify-content: center;
+				width: 28px;
+				height: 28px;
+				border-radius: 8px;
+				background: var(--text-primary);
+				color: #ffffff;
+				font-size: 0.85rem;
+				font-weight: 700;
+				margin-top: 0.1rem;
+			}
+			
+			.q-title {
+				font-size: 1.05rem;
+				font-weight: 700;
+				color: var(--text-primary);
+			}
+			
+			.q-type-tag {
+				flex-shrink: 0;
+				font-size: 0.75rem;
+				font-weight: 600;
+				color: var(--text-muted);
+				background: var(--bg-subtle);
+				border: 1px solid var(--border-color);
+				padding: 0.2rem 0.55rem;
+				border-radius: 6px;
+			}
+			
+			/* 单选列表 */
+			.options-list {
+				display: grid;
+				grid-template-columns: 1fr;
+				gap: 0.65rem;
+			}
+			
+			.option-btn {
+				width: 100%;
+				text-align: left;
+				background: var(--bg-card);
+				border: 1.5px solid var(--border-color);
+				border-radius: var(--radius-md);
+				padding: 0.85rem 1rem;
+				cursor: pointer;
+				display: flex;
+				align-items: center;
+				gap: 0.8rem;
+				font-family: inherit;
+				font-size: 0.95rem;
+				color: var(--text-primary);
+				transition: all 0.15s ease;
+			}
+			
+			.option-btn:hover:not(:disabled) {
+				border-color: var(--accent-border);
+				background: var(--accent-light);
+			}
+			
+			.option-btn.selected {
+				border-color: var(--accent);
+				background: var(--accent-light);
+				box-shadow: 0 0 0 1px var(--accent);
+			}
+			
+			.option-letter {
+				flex-shrink: 0;
+				width: 26px;
+				height: 26px;
+				border-radius: 6px;
+				background: var(--bg-subtle);
+				border: 1px solid var(--border-strong);
+				display: inline-flex;
+				align-items: center;
+				justify-content: center;
+				font-size: 0.8rem;
+				font-weight: 700;
+				color: var(--text-secondary);
+			}
+			
+			.option-btn.selected .option-letter {
+				background: var(--accent);
+				border-color: var(--accent);
+				color: #ffffff;
+			}
+			
+			/* 代码命令行 & 浏览器地址栏模拟样式 */
+			.cmd-chip {
+				font-family: var(--font-mono);
+				font-size: 0.92rem;
+				background: var(--bg-code);
+				color: #e2e8f0;
+				padding: 0.3rem 0.65rem;
+				border-radius: 6px;
+				display: inline-flex;
+				align-items: center;
+				gap: 0.45rem;
+			}
+			
+			.cmd-chip::before {
+				content: "$";
+				color: #38bdf8;
+				font-weight: 700;
+			}
+			
+			.url-bar-chip {
+				font-family: var(--font-mono);
+				font-size: 0.92rem;
+				background: #f8fafc;
+				border: 1px solid var(--border-strong);
+				color: #0f172a;
+				padding: 0.3rem 0.75rem;
+				border-radius: 999px;
+				display: inline-flex;
+				align-items: center;
+				gap: 0.45rem;
+			}
+			
+			.url-bar-chip::before {
+				content: "🌐";
+				font-size: 0.82rem;
+			}
+			
+			/* 批改后选项状态 */
+			.option-btn.correct-ans {
+				border-color: var(--success) !important;
+				background: var(--success-bg) !important;
+				box-shadow: 0 0 0 1px var(--success) !important;
+			}
+			
+			.option-btn.correct-ans .option-letter {
+				background: var(--success) !important;
+				border-color: var(--success) !important;
+				color: #fff !important;
+			}
+			
+			.option-btn.wrong-ans {
+				border-color: var(--danger) !important;
+				background: var(--danger-bg) !important;
+				box-shadow: 0 0 0 1px var(--danger) !important;
+			}
+			
+			.option-btn.wrong-ans .option-letter {
+				background: var(--danger) !important;
+				border-color: var(--danger) !important;
+				color: #fff !important;
+			}
+			
+			/* ==========================================================================
+			第 5 题：双目录权限独立选择卡片
+			========================================================================== */
+			.dir-quiz-grid {
+				display: grid;
+				grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+				gap: 1rem;
+			}
+			
+			.dir-subcard {
+				background: var(--bg-subtle);
+				border: 1.5px solid var(--border-color);
+				border-radius: var(--radius-md);
+				padding: 1rem;
+				transition: all 0.2s ease;
+			}
+			
+			.dir-subcard.correct-box {
+				border-color: var(--success);
+				background: var(--success-bg);
+			}
+			
+			.dir-subcard.wrong-box {
+				border-color: var(--danger);
+				background: var(--danger-bg);
+			}
+			
+			.dir-sub-title {
+				font-family: var(--font-mono);
+				font-size: 0.95rem;
+				font-weight: 700;
+				color: var(--text-primary);
+				margin-bottom: 0.25rem;
+				display: flex;
+				align-items: center;
+				gap: 0.4rem;
+			}
+			
+			.dir-sub-desc {
+				font-size: 0.8rem;
+				color: var(--text-muted);
+				margin-bottom: 0.85rem;
+			}
+			
+			.toggle-pair {
+				display: grid;
+				grid-template-columns: 1fr 1fr;
+				gap: 0.5rem;
+			}
+			
+			.toggle-choice {
+				appearance: none;
+				background: var(--bg-card);
+				border: 1.5px solid var(--border-strong);
+				border-radius: var(--radius-sm);
+				padding: 0.6rem 0.5rem;
+				font-family: inherit;
+				font-size: 0.86rem;
+				font-weight: 600;
+				color: var(--text-secondary);
+				cursor: pointer;
+				transition: all 0.15s ease;
+			}
+			
+			.toggle-choice:hover:not(:disabled) {
+				border-color: var(--accent);
+				color: var(--accent);
+			}
+			
+			.toggle-choice.active {
+				background: var(--accent);
+				border-color: var(--accent);
+				color: #ffffff;
+			}
+			
+			.toggle-choice.correct-choice {
+				background: var(--success) !important;
+				border-color: var(--success) !important;
+				color: #ffffff !important;
+			}
+			
+			.toggle-choice.wrong-choice {
+				background: var(--danger) !important;
+				border-color: var(--danger) !important;
+				color: #ffffff !important;
+			}
+			
+			/* ==========================================================================
+			第 6 题：FileZilla 参数 SVG 连线题
+			========================================================================== */
+			.match-toolbar {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				justify-content: space-between;
+				gap: 0.5rem;
+				margin-bottom: 0.85rem;
+				font-size: 0.85rem;
+				color: var(--text-secondary);
+			}
+			
+			.mini-btn {
+				appearance: none;
+				background: var(--bg-subtle);
+				border: 1px solid var(--border-strong);
+				color: var(--text-primary);
+				font-size: 0.8rem;
+				font-weight: 600;
+				padding: 0.35rem 0.75rem;
+				border-radius: 6px;
+				cursor: pointer;
+				transition: all 0.15s ease;
+			}
+			
+			.mini-btn:hover:not(:disabled) {
+				background: var(--border-color);
+			}
+			
+			.mini-btn:disabled {
+				opacity: 0.5;
+				cursor: not-allowed;
+			}
+			
+			.match-board {
+				position: relative;
+				display: grid;
+				grid-template-columns: 1fr minmax(64px, 140px) 1fr;
+				align-items: stretch;
+				gap: 0;
+				background: var(--bg-subtle);
+				border: 1px solid var(--border-color);
+				border-radius: var(--radius-md);
+				padding: 1rem;
+				user-select: none;
+			}
+			
+			.match-col {
+				display: flex;
+				flex-direction: column;
+				justify-content: space-between;
+				gap: 0.75rem;
+				z-index: 2;
+			}
+			
+			.match-node {
+				position: relative;
+				background: var(--bg-card);
+				border: 1.5px solid var(--border-strong);
+				border-radius: var(--radius-sm);
+				padding: 0.75rem 0.9rem;
+				font-size: 0.9rem;
+				font-weight: 700;
+				color: var(--text-primary);
+				cursor: pointer;
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				gap: 0.5rem;
+				transition: all 0.15s ease;
+				min-height: 48px;
+			}
+			
+			.match-node:hover:not(.locked) {
+				border-color: var(--accent);
+				background: var(--accent-light);
+			}
+			
+			.match-node.active-source {
+				border-color: var(--accent);
+				background: var(--accent);
+				color: #ffffff;
+				box-shadow: 0 0 0 3px var(--accent-light);
+			}
+			
+			.match-node.connected {
+				border-color: var(--accent);
+				background: var(--accent-light);
+			}
+			
+			.match-node.node-correct {
+				border-color: var(--success) !important;
+				background: var(--success-bg) !important;
+				color: var(--success) !important;
+			}
+			
+			.match-node.node-wrong {
+				border-color: var(--danger) !important;
+				background: var(--danger-bg) !important;
+				color: var(--danger) !important;
+			}
+			
+			.anchor-dot {
+				width: 10px;
+				height: 10px;
+				border-radius: 50%;
+				background: var(--border-strong);
+				flex-shrink: 0;
+				transition: background 0.15s ease;
+			}
+			
+			.match-node.active-source .anchor-dot {
+				background: #ffffff;
+			}
+			
+			.match-node.connected .anchor-dot {
+				background: var(--accent);
+			}
+			
+			.match-node.node-correct .anchor-dot {
+				background: var(--success) !important;
+			}
+			
+			.match-node.node-wrong .anchor-dot {
+				background: var(--danger) !important;
+			}
+			
+			.match-svg {
+				position: absolute;
+				inset: 0;
+				width: 100%;
+				height: 100%;
+				pointer-events: none;
+				z-index: 1;
+			}
+			
+			.right-code {
+				font-family: var(--font-mono);
+				font-size: 0.88rem;
+			}
+			
+			/* ==========================================================================
+			题目解析卡片（提交后展开）
+			========================================================================== */
+			.explanation-box {
+				display: none;
+				margin-top: 1rem;
+				padding: 0.85rem 1rem;
+				border-radius: var(--radius-sm);
+				background: #f8fafc;
+				border-left: 4px solid var(--accent);
+				font-size: 0.88rem;
+				color: var(--text-secondary);
+			}
+			
+			.explanation-box.visible {
+				display: block;
+				animation: fadeIn 0.25s ease;
+			}
+			
+			.explanation-box.exp-correct {
+				border-left-color: var(--success);
+				background: #f0fdf4;
+			}
+			
+			.explanation-box.exp-wrong {
+				border-left-color: var(--danger);
+				background: #fef2f2;
+			}
+			
+			.exp-title {
+				font-weight: 700;
+				margin-bottom: 0.25rem;
+				color: var(--text-primary);
+			}
+			
+			.exp-table {
+				width: 100%;
+				border-collapse: collapse;
+				margin-top: 0.5rem;
+				font-size: 0.84rem;
+				background: var(--bg-card);
+				border-radius: 6px;
+				overflow: hidden;
+			}
+			
+			.exp-table th,
+			.exp-table td {
+				border: 1px solid var(--border-color);
+				padding: 0.4rem 0.65rem;
+				text-align: left;
+			}
+			
+			.exp-table th {
+				background: var(--bg-subtle);
+				font-weight: 700;
+			}
+			
+			/* ==========================================================================
+			底部操作栏与 Toast 提示
+			========================================================================== */
+			.actions-bar {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				justify-content: center;
+				gap: 0.85rem;
+				margin-top: 2rem;
+			}
+			
+			.btn-primary,
+			.btn-secondary,
+			.btn-outline {
+				appearance: none;
+				border-radius: var(--radius-md);
+				padding: 0.8rem 1.5rem;
+				font-family: inherit;
+				font-size: 0.95rem;
+				font-weight: 700;
+				cursor: pointer;
+				display: inline-flex;
+				align-items: center;
+				justify-content: center;
+				gap: 0.5rem;
+				transition: all 0.15s ease;
+			}
+			
+			.btn-primary {
+				background: var(--accent);
+				color: #ffffff;
+				border: 1px solid var(--accent);
+				box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+			}
+			
+			.btn-primary:hover {
+				background: var(--accent-hover);
+				transform: translateY(-1px);
+			}
+			
+			.btn-secondary {
+				background: var(--text-primary);
+				color: #ffffff;
+				border: 1px solid var(--text-primary);
+			}
+			
+			.btn-secondary:hover {
+				background: #0f172a;
+				transform: translateY(-1px);
+			}
+			
+			.btn-outline {
+				background: var(--bg-card);
+				color: var(--text-primary);
+				border: 1.5px solid var(--border-strong);
+			}
+			
+			.btn-outline:hover {
+				background: var(--bg-subtle);
+				border-color: var(--text-secondary);
+			}
+			
+			.toast {
+				position: fixed;
+				bottom: 1.5rem;
+				left: 50%;
+				transform: translateX(-50%) translateY(20px);
+				background: var(--text-primary);
+				color: #ffffff;
+				padding: 0.7rem 1.25rem;
+				border-radius: 999px;
+				font-size: 0.88rem;
+				font-weight: 600;
+				box-shadow: var(--shadow-lg);
+				opacity: 0;
+				pointer-events: none;
+				transition: all 0.25s ease;
+				z-index: 100;
+			}
+			
+			.toast.show {
+				opacity: 1;
+				transform: translateX(-50%) translateY(0);
+			}
+			
+			@keyframes slideDown {
+				from {
+					opacity: 0;
+					transform: translateY(-8px);
+				}
+				
+				to {
+					opacity: 1;
+					transform: translateY(0);
+				}
+			}
+			
+			@keyframes fadeIn {
+				from {
+					opacity: 0;
+				}
+				
+				to {
+					opacity: 1;
+				}
+			}
+			
+			@media (max-width: 640px) {
+				h1 {
+					font-size: 1.28rem;
+				}
+				
+				.card {
+					padding: 1.15rem;
+				}
+				
+				.match-board {
+					grid-template-columns: 1fr 48px 1fr;
+					padding: 0.65rem;
+				}
+				
+				.match-node {
+					padding: 0.55rem 0.6rem;
+					font-size: 0.8rem;
+				}
+				
+				.right-code {
+					font-size: 0.78rem;
+				}
+			}
+		</style>
+	</head>
+
+	<body>
+
+		<!-- 顶部固定进度条 -->
+		<header class="sticky-header">
+			<div class="sticky-inner">
+				<div class="brand-badge">
+					<span class="brand-dot"></span>
+					<span>Class 7 实验随堂测验</span>
+				</div>
+				<div class="progress-wrapper">
+					<div class="progress-track" aria-label="作答进度">
+						<div class="progress-fill" id="progressFill"></div>
+					</div>
+					<span class="progress-text" id="progressText">0 / 6 题已作答</span>
+				</div>
+			</div>
+		</header>
+
+		<main class="container">
+			<!-- 顶部标题与服务器背景信息面板 -->
+			<section class="card hero-card">
+				<div class="hero-top">
+					<div>
+						<span class="course-tag">Linux 网络服务实战 · Vsftpd</span>
+						<h1>Class 7：Linux Vsftpd 配置与 FTP 客户端连接测验</h1>
+						<p class="subtitle">请结合下方目标实验服务器环境参数，完成全部 6 道随堂检测题目。</p>
+					</div>
+				</div>
+
+				<div class="env-panel" aria-label="服务器背景信息参考">
+					<div class="env-header">
+						<span>🖥️ 目标 Ubuntu 服务器背景信息（作答参考）</span>
+						<span style="font-weight: 500; color: var(--text-muted);">点击右侧标签可一键复制</span>
+					</div>
+
+					<div class="env-grid">
+						<div class="env-item">
+							<span class="env-label">Ubuntu 服务器 IP 地址</span>
+							<div class="env-value-row">
+								<span class="env-code">192.168.1.3</span>
+								<button type="button" class="copy-pill" data-copy="192.168.1.3">复制</button>
+							</div>
+						</div>
+						<div class="env-item">
+							<span class="env-label">登录用户名</span>
+							<div class="env-value-row">
+								<span class="env-code">demo</span>
+								<button type="button" class="copy-pill" data-copy="demo">复制</button>
+							</div>
+						</div>
+						<div class="env-item">
+							<span class="env-label">登录密码</span>
+							<div class="env-value-row">
+								<span class="env-code">123456</span>
+								<button type="button" class="copy-pill" data-copy="123456">复制</button>
+							</div>
+						</div>
+					</div>
+
+					<div class="dir-arch">
+						<span class="dir-badge">📁 共享根目录：<code>/srv/ftp</code>
+							(权限 555)</span>
+						<span class="dir-badge">🔒 只读目录：<code>/srv/ftp/public</code>
+							(权限 755 · 管理员维护)</span>
+						<span class="dir-badge">🔓 读写目录：<code>/srv/ftp/upload</code>
+							(权限 777 · 全员可传)</span>
+					</div>
+				</div>
+			</section>
+
+			<!-- 成绩摘要横幅（提交批改后展现） -->
+			<section class="result-banner" id="resultBanner" role="status" aria-live="polite">
+				<div>
+					<div class="score-display">
+						<span class="score-num" id="scoreNum">0 分</span>
+						<span class="score-meta" id="scoreMeta">答对 0 / 6 题（正确率 0%）</span>
+					</div>
+					<p class="result-comment" id="resultComment" style="margin-top: 0.35rem;"></p>
+				</div>
+				<button type="button" class="btn-outline" id="bannerResetBtn">重新作答</button>
+			</section>
+
+			<!-- 第 1 题：SSH 登录命令 -->
+			<article class="card" id="q1-card">
+				<div class="q-header">
+					<div class="q-title-wrap">
+						<span class="q-num">1</span>
+						<h2 class="q-title">哪个命令可以成功通过 SSH 远程登录到该 Ubuntu 服务器？</h2>
+					</div>
+					<span class="q-type-tag">单选题 · 15分</span>
+				</div>
+				<div class="options-list" data-question="q1">
+					<button type="button" class="option-btn" data-value="A">
+						<span class="option-letter">A</span>
+						<span class="cmd-chip">ssh demo@192.168.1.3</span>
+					</button>
+					<button type="button" class="option-btn" data-value="B">
+						<span class="option-letter">B</span>
+						<span class="cmd-chip">ssh 192.168.1.3@demo</span>
+					</button>
+					<button type="button" class="option-btn" data-value="C">
+						<span class="option-letter">C</span>
+						<span class="cmd-chip">ftp demo@192.168.1.3</span>
+					</button>
+					<button type="button" class="option-btn" data-value="D">
+						<span class="option-letter">D</span>
+						<span class="cmd-chip">ssh demo:123456@192.168.1.3</span>
+					</button>
+				</div>
+				<div class="explanation-box" id="exp-q1">
+					<div class="exp-title" id="exp-title-q1"></div>
+					<p><strong>解析：</strong>SSH 远程登录的标准语法为 <code>ssh 用户名@服务器IP</code>，即 <code>ssh
+						demo@192.168.1.3</code>，回车后再根据终端提示输入密码 <code>123456</code>（SSH 命令不支持在 <code>@</code>
+					前直接拼接密码）。</p>
+				</div>
+			</article>
+
+			<!-- 第 2 题：FTP 默认控制端口 -->
+			<article class="card" id="q2-card">
+				<div class="q-header">
+					<div class="q-title-wrap">
+						<span class="q-num">2</span>
+						<h2 class="q-title">FTP 服务默认使用的控制连接端口号是多少？</h2>
+					</div>
+					<span class="q-type-tag">单选题 · 15分</span>
+				</div>
+				<div class="options-list" data-question="q2">
+					<button type="button" class="option-btn" data-value="A">
+						<span class="option-letter">A</span>
+						<span><strong>21</strong>
+						号端口</span>
+					</button>
+					<button type="button" class="option-btn" data-value="B">
+						<span class="option-letter">B</span>
+						<span><strong>22</strong>
+						号端口</span>
+					</button>
+					<button type="button" class="option-btn" data-value="C">
+						<span class="option-letter">C</span>
+						<span><strong>80</strong>
+						号端口</span>
+					</button>
+					<button type="button" class="option-btn" data-value="D">
+						<span class="option-letter">D</span>
+						<span><strong>8080</strong>
+						号端口</span>
+					</button>
+				</div>
+				<div class="explanation-box" id="exp-q2">
+					<div class="exp-title" id="exp-title-q2"></div>
+					<p><strong>解析：</strong>FTP 控制连接默认使用 <strong>21</strong>
+					号端口（配置防火墙时需执行 <code>sudo ufw allow 21</code>
+					放行）；22 为 SSH 服务默认端口，80 与 8080 为常见 HTTP Web 服务端口。</p>
+				</div>
+			</article>
+
+			<!-- 第 3 题：Windows 资源管理器匿名连接 -->
+			<article class="card" id="q3-card">
+				<div class="q-header">
+					<div class="q-title-wrap">
+						<span class="q-num">3</span>
+						<h2 class="q-title">在 Windows 文件资源管理器地址栏中，如何远程连接该 FTP 服务器（无身份/匿名登录）？</h2>
+					</div>
+					<span class="q-type-tag">单选题 · 15分</span>
+				</div>
+				<div class="options-list" data-question="q3">
+					<button type="button" class="option-btn" data-value="A">
+						<span class="option-letter">A</span>
+						<span class="url-bar-chip">ftp://192.168.1.3/</span>
+					</button>
+					<button type="button" class="option-btn" data-value="B">
+						<span class="option-letter">B</span>
+						<span class="url-bar-chip">http://192.168.1.3/</span>
+					</button>
+					<button type="button" class="option-btn" data-value="C">
+						<span class="option-letter">C</span>
+						<span class="url-bar-chip">ftp://192.168.1.3:22/</span>
+					</button>
+					<button type="button" class="option-btn" data-value="D">
+						<span class="option-letter">D</span>
+						<span class="url-bar-chip">ssh://192.168.1.3/</span>
+					</button>
+				</div>
+				<div class="explanation-box" id="exp-q3">
+					<div class="exp-title" id="exp-title-q3"></div>
+					<p><strong>解析：</strong>在 Windows 文件资源管理器地址栏直接输入 <code>ftp://192.168.1.3/</code>
+					并回车，当服务端配置了
+					<code>anonymous_enable=YES</code>
+					与 <code>no_anon_password=YES</code>
+					时，无需输入账号即可直接匿名浏览共享目录。</p>
+				</div>
+			</article>
+
+			<!-- 第 4 题：Windows 资源管理器指定用户连接 -->
+			<article class="card" id="q4-card">
+				<div class="q-header">
+					<div class="q-title-wrap">
+						<span class="q-num">4</span>
+						<h2 class="q-title">在 Windows 文件资源管理器中，如何使用 <code>demo</code>
+							用户身份远程连接该 FTP 服务器？</h2>
+					</div>
+					<span class="q-type-tag">单选题 · 15分</span>
+				</div>
+				<div class="options-list" data-question="q4">
+					<button type="button" class="option-btn" data-value="A">
+						<span class="option-letter">A</span>
+						<span class="url-bar-chip">ftp://demo@192.168.1.3</span>
+					</button>
+					<button type="button" class="option-btn" data-value="B">
+						<span class="option-letter">B</span>
+						<span class="url-bar-chip">ftp://192.168.1.3/demo</span>
+					</button>
+					<button type="button" class="option-btn" data-value="C">
+						<span class="option-letter">C</span>
+						<span class="url-bar-chip">ftp://demo:192.168.1.3</span>
+					</button>
+					<button type="button" class="option-btn" data-value="D">
+						<span class="option-letter">D</span>
+						<span class="url-bar-chip">smb://demo@192.168.1.3</span>
+					</button>
+				</div>
+				<div class="explanation-box" id="exp-q4">
+					<div class="exp-title" id="exp-title-q4"></div>
+					<p><strong>解析：</strong>使用指定系统账号访问 FTP 的标准 URL 格式为 <code>ftp://用户名@服务器IP</code>，即
+					<code>ftp://demo@192.168.1.3</code>，回车后系统会弹出登录身份验证窗口提示输入密码。</p>
+				</div>
+			</article>
+
+			<!-- 第 5 题：双目录权限独立选择卡片 -->
+			<article class="card" id="q5-card">
+				<div class="q-header">
+					<div class="q-title-wrap">
+						<span class="q-num">5</span>
+						<h2 class="q-title">匿名登录的用户是否可以向 <code>upload</code>
+							目录上传文件？<code>public</code>
+							目录呢？</h2>
+					</div>
+					<span class="q-type-tag">双目录判断 · 20分</span>
+				</div>
+
+				<div class="dir-quiz-grid">
+					<!-- upload 子卡片 -->
+					<div class="dir-subcard" id="subcard-upload">
+						<div class="dir-sub-title">📂 /srv/ftp/upload 目录</div>
+						<div class="dir-sub-desc">Linux 权限：777 · 配置：anon_upload_enable=YES</div>
+						<div class="toggle-pair" data-dir="upload">
+							<button type="button" class="toggle-choice" data-val="yes">可以上传</button>
+							<button type="button" class="toggle-choice" data-val="no">无权限上传</button>
+						</div>
+					</div>
+
+					<!-- public 子卡片 -->
+					<div class="dir-subcard" id="subcard-public">
+						<div class="dir-sub-title">📁 /srv/ftp/public 目录</div>
+						<div class="dir-sub-desc">所有者：root:root · Linux 权限：755</div>
+						<div class="toggle-pair" data-dir="public">
+							<button type="button" class="toggle-choice" data-val="yes">可以上传</button>
+							<button type="button" class="toggle-choice" data-val="no">无权限上传</button>
+						</div>
+					</div>
+				</div>
+
+				<div class="explanation-box" id="exp-q5">
+					<div class="exp-title" id="exp-title-q5"></div>
+					<p><strong>解析：</strong><code>upload</code>
+					目录设置了 <code>chmod 777</code>
+					且在 <code>vsftpd.conf</code>
+					中开启了
+					<code>anon_upload_enable=YES</code>，因此匿名用户<strong>可以上传</strong>和修改文件；<code>public</code>
+					目录所有者为
+					<code>root:root</code>
+					且权限为 <code>755</code>，匿名用户仅可浏览与下载，<strong>无权限上传</strong>。</p>
+				</div>
+			</article>
+
+			<!-- 第 6 题：FileZilla 站点管理器参数 SVG 连线题 -->
+			<article class="card" id="q6-card">
+				<div class="q-header">
+					<div class="q-title-wrap">
+						<span class="q-num">6</span>
+						<h2 class="q-title">FileZilla 站点管理器的四个连接参数连线</h2>
+					</div>
+					<span class="q-type-tag">连线匹配 · 20分</span>
+				</div>
+
+				<div class="match-toolbar">
+					<span>💡 操作提示：先点击左侧参数节点，再点击右侧对应的值完成连线；点击已连线的节点可取消该线。</span>
+					<button type="button" class="mini-btn" id="clearLinesBtn">重置连线</button>
+				</div>
+
+				<div class="match-board" id="matchBoard">
+					<svg class="match-svg" id="matchSvg" aria-hidden="true"></svg>
+
+					<!-- 左侧固定参数节点 -->
+					<div class="match-col" id="leftCol">
+						<div class="match-node" data-left="host" tabindex="0" role="button">
+							<span>Host (主机)</span>
+							<span class="anchor-dot"></span>
+						</div>
+						<div class="match-node" data-left="user" tabindex="0" role="button">
+							<span>User (用户名)</span>
+							<span class="anchor-dot"></span>
+						</div>
+						<div class="match-node" data-left="password" tabindex="0" role="button">
+							<span>Password (密码)</span>
+							<span class="anchor-dot"></span>
+						</div>
+						<div class="match-node" data-left="port" tabindex="0" role="button">
+							<span>Port (端口)</span>
+							<span class="anchor-dot"></span>
+						</div>
+					</div>
+
+					<!-- 中间 SVG 曲线通道占位 -->
+					<div aria-hidden="true"></div>
+
+					<!-- 右侧随机打乱目标节点（由 JS 渲染） -->
+					<div class="match-col" id="rightCol"></div>
+				</div>
+
+				<div class="explanation-box" id="exp-q6">
+					<div class="exp-title" id="exp-title-q6"></div>
+					<p><strong>解析：</strong>在 FileZilla 连接栏或站点管理器中，各参数的标准填写对应关系如下：</p>
+					<table class="exp-table">
+						<thead>
+							<tr>
+								<th>FileZilla 字段</th>
+								<th>对应填写值</th>
+								<th>说明</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td><strong>Host (主机)</strong></td>
+								<td><code>192.168.1.3</code></td>
+								<td>目标 Ubuntu 服务器的 IP 地址</td>
+							</tr>
+							<tr>
+								<td><strong>User (用户名)</strong></td>
+								<td><code>demo</code></td>
+								<td>具有登录权限的系统账号</td>
+							</tr>
+							<tr>
+								<td><strong>Password (密码)</strong></td>
+								<td><code>123456</code></td>
+								<td>对应账号的登录密码</td>
+							</tr>
+							<tr>
+								<td><strong>Port (端口)</strong></td>
+								<td><code>21 / 留空</code></td>
+								<td>FTP 默认端口为 21，留空时 FileZilla 自动使用 21</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+			</article>
+
+			<!-- 底部操作按钮区 -->
+			<div class="actions-bar">
+				<button type="button" class="btn-primary" id="submitBtn">提交答卷并批改</button>
+				<button type="button" class="btn-outline" id="resetBtn">重新作答</button>
+				<button type="button" class="btn-secondary" id="copyHtmlBtn">复制完整 HTML 代码</button>
+			</div>
+		</main>
+
+		<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+		<script>
+			(function () {
+				'use strict';
+
+				/* ========================================================================
+				1. 标准答案与状态管理
+				======================================================================== */
+				const ANSWERS = {
+					q1: 'A',
+					q2: 'A',
+					q3: 'A',
+					q4: 'A',
+					q5: {upload: 'yes', public: 'no'},
+					q6: {
+						host: '192.168.1.3',
+						user: 'demo',
+						password: '123456',
+						port: '21 / 留空'
+					}
+				};
+
+				const WEIGHTS = {
+					q1: 15,
+					q2: 15,
+					q3: 15,
+					q4: 15,
+					q5: 20, // 每个目录 10 分
+					q6: 20  // 每条连线 5 分
+				};
+
+				const state = {
+					q1: null,
+					q2: null,
+					q3: null,
+					q4: null,
+					q5: {upload: null, public: null},
+					q6: {}, // { leftKey: rightValue }
+					activeLeft: null,
+					submitted: false
+				};
+
+				/* ========================================================================
+				2. 工具函数：Toast 提示 & 剪贴板复制（兼容内网 HTTP / iFrame 环境）
+				======================================================================== */
+				let toastTimer = null;
+				function showToast(msg) {
+					const toast = document.getElementById('toast');
+					toast.textContent = msg;
+					toast.classList.add('show');
+					clearTimeout(toastTimer);
+					toastTimer = setTimeout(() => {
+						toast.classList.remove('show');
+					}, 2400);
+			}
+
+			function copyTextToClipboard(text, onSuccess) {
+				const textarea = document.createElement('textarea');
+				textarea.value = text;
+				textarea.setAttribute('readonly', '');
+				textarea.style.position = 'fixed';
+				textarea.style.left = '-9999px';
+				document.body.appendChild(textarea);
+				textarea.select();
+				try {
+					const ok = document.execCommand('copy');
+					if (ok && onSuccess) onSuccess();
+				} catch (err) {
+					showToast('复制失败，请手动选中复制');
+				} finally {
+					document.body.removeChild(textarea);
+				}
+			}
+
+			// 绑定背景信息卡片的一键复制按钮
+			document.querySelectorAll('.copy-pill').forEach((btn) => {
+				btn.addEventListener('click', () => {
+					const val = btn.getAttribute('data-copy');
+					copyTextToClipboard(val, () => {
+						const orig = btn.textContent;
+						btn.textContent = '已复制';
+						btn.classList.add('copied');
+						showToast(`已复制：${val}`);
+						setTimeout(() => {
+							btn.textContent = orig;
+							btn.classList.remove('copied');
+						}, 1500);
+				});
+		});
+});
+
+/* ========================================================================
+3. 进度条更新
+======================================================================== */
+function updateProgress() {
+	let answered = 0;
+	if (state.q1) answered++;
+	if (state.q2) answered++;
+	if (state.q3) answered++;
+	if (state.q4) answered++;
+	if (state.q5.upload && state.q5.public) answered++;
+	if (Object.keys(state.q6).length === 4) answered++;
+
+	const pct = Math.round((answered / 6) * 100);
+	document.getElementById('progressFill').style.width = `${pct}%`;
+	document.getElementById('progressText').textContent = `${answered} / 6 题已作答`;
+}
+
+/* ========================================================================
+4. 单选题（第 1 - 4 题）交互逻辑
+======================================================================== */
+document.querySelectorAll('.options-list').forEach((list) => {
+	const qKey = list.getAttribute('data-question');
+	list.querySelectorAll('.option-btn').forEach((btn) => {
+		btn.addEventListener('click', () => {
+			if (state.submitted) return;
+			list.querySelectorAll('.option-btn').forEach((b) => b.classList.remove('selected'));
+			btn.classList.add('selected');
+			state[qKey] = btn.getAttribute('data-value');
+			updateProgress();
+		});
+});
+});
+
+/* ========================================================================
+5. 第 5 题：双目录权限独立选择卡片交互
+======================================================================== */
+document.querySelectorAll('.toggle-pair').forEach((pair) => {
+	const dirKey = pair.getAttribute('data-dir');
+	pair.querySelectorAll('.toggle-choice').forEach((btn) => {
+		btn.addEventListener('click', () => {
+			if (state.submitted) return;
+			pair.querySelectorAll('.toggle-choice').forEach((b) => b.classList.remove('active'));
+			btn.classList.add('active');
+			state.q5[dirKey] = btn.getAttribute('data-val');
+			updateProgress();
+		});
+});
+});
+
+/* ========================================================================
+6. 第 6 题：FileZilla 参数 SVG 连线引擎
+======================================================================== */
+const RIGHT_ITEMS = ['192.168.1.3', 'demo', '123456', '21 / 留空'];
+
+function shuffleArray(arr) {
+	const copy = arr.slice();
+	for (let i = copy.length - 1; i > 0; i--) {
+		const j = Math.floor(Math.random() * (i + 1));
+		[copy[i], copy[j]] = [copy[j], copy[i]];
+	}
+	return copy;
+}
+
+function renderRightNodes() {
+	const rightCol = document.getElementById('rightCol');
+	rightCol.innerHTML = '';
+	const shuffled = shuffleArray(RIGHT_ITEMS);
+
+	shuffled.forEach((val) => {
+		const node = document.createElement('div');
+		node.className = 'match-node';
+		node.setAttribute('data-right', val);
+		node.setAttribute('tabindex', '0');
+		node.setAttribute('role', 'button');
+		node.innerHTML = `
+		<span class="anchor-dot"></span>
+		<span class="right-code">${val}</span>
+		`;
+		node.addEventListener('click', () => handleRightClick(val));
+		node.addEventListener('keydown', (e) => {
+			if (e.key === 'Enter' || e.key === ' ') {
+				e.preventDefault();
+				handleRightClick(val);
+			}
+		});
+	rightCol.appendChild(node);
+});
+}
+
+function handleLeftClick(leftKey) {
+	if (state.submitted) return;
+
+	// 如果该左侧节点已经连线，再次点击则取消该条连线
+	if (state.q6[leftKey]) {
+		delete state.q6[leftKey];
+		state.activeLeft = null;
+		syncMatchUI();
+		updateProgress();
+		return;
+	}
+
+	// 切换高亮选中状态
+	state.activeLeft = state.activeLeft === leftKey ? null : leftKey;
+	syncMatchUI();
+}
+
+function handleRightClick(rightVal) {
+	if (state.submitted) return;
+
+	// 如果未先选中左侧节点，检查右侧是否已连线（点击可断开），否则提示先选左侧
+	if (!state.activeLeft) {
+		const existingLeft = Object.keys(state.q6).find((k) => state.q6[k] === rightVal);
+		if (existingLeft) {
+			delete state.q6[existingLeft];
+			syncMatchUI();
+			updateProgress();
+		} else {
+			showToast('请先点击左侧的参数名称，再点击右侧对应值');
+		}
+		return;
+	}
+
+	// 若该右侧值已被其他左侧项占用，先解除旧连接
+	Object.keys(state.q6).forEach((k) => {
+		if (state.q6[k] === rightVal) {
+			delete state.q6[k];
+		}
+	});
+
+state.q6[state.activeLeft] = rightVal;
+state.activeLeft = null;
+syncMatchUI();
+updateProgress();
+}
+
+// 绑定左侧节点点击事件
+document.querySelectorAll('#leftCol .match-node').forEach((node) => {
+	const leftKey = node.getAttribute('data-left');
+	node.addEventListener('click', () => handleLeftClick(leftKey));
+	node.addEventListener('keydown', (e) => {
+		if (e.key === 'Enter' || e.key === ' ') {
+			e.preventDefault();
+			handleLeftClick(leftKey);
+		}
+	});
+});
+
+document.getElementById('clearLinesBtn').addEventListener('click', () => {
+	if (state.submitted) return;
+	state.q6 = {};
+	state.activeLeft = null;
+	syncMatchUI();
+	updateProgress();
+});
+
+function syncMatchUI() {
+	const connectedRights = new Set(Object.values(state.q6));
+
+	document.querySelectorAll('#leftCol .match-node').forEach((node) => {
+		const key = node.getAttribute('data-left');
+		node.classList.remove('active-source', 'connected', 'node-correct', 'node-wrong', 'locked');
+		if (state.submitted) node.classList.add('locked');
+
+		if (state.activeLeft === key) {
+			node.classList.add('active-source');
+		} else if (state.q6[key]) {
+			node.classList.add('connected');
+		}
+
+		if (state.submitted) {
+			const isCorrect = state.q6[key] === ANSWERS.q6[key];
+			node.classList.add(isCorrect ? 'node-correct' : 'node-wrong');
+		}
+	});
+
+document.querySelectorAll('#rightCol .match-node').forEach((node) => {
+	const val = node.getAttribute('data-right');
+	node.classList.remove('connected', 'node-correct', 'node-wrong', 'locked');
+	if (state.submitted) node.classList.add('locked');
+
+	if (connectedRights.has(val)) {
+		node.classList.add('connected');
+	}
+
+	if (state.submitted) {
+		const matchedLeft = Object.keys(state.q6).find((k) => state.q6[k] === val);
+		if (matchedLeft) {
+			const isCorrect = ANSWERS.q6[matchedLeft] === val;
+			node.classList.add(isCorrect ? 'node-correct' : 'node-wrong');
+		}
+	}
+});
+
+drawMatchLines();
+}
+
+function drawMatchLines() {
+	const board = document.getElementById('matchBoard');
+	const svg = document.getElementById('matchSvg');
+	if (!board || !svg) return;
+
+	const boardRect = board.getBoundingClientRect();
+	svg.setAttribute('viewBox', `0 0 ${boardRect.width} ${boardRect.height}`);
+	svg.innerHTML = '';
+
+	Object.entries(state.q6).forEach(([leftKey, rightVal]) => {
+		const leftNode = board.querySelector(`#leftCol .match-node[data-left="${leftKey}"] .anchor-dot`);
+		const rightNode = board.querySelector(`#rightCol .match-node[data-right="${CSS.escape(rightVal)}"] .anchor-dot`);
+		if (!leftNode || !rightNode) return;
+
+		const lRect = leftNode.getBoundingClientRect();
+		const rRect = rightNode.getBoundingClientRect();
+
+		const x1 = lRect.left + lRect.width / 2 - boardRect.left;
+		const y1 = lRect.top + lRect.height / 2 - boardRect.top;
+		const x2 = rRect.left + rRect.width / 2 - boardRect.left;
+		const y2 = rRect.top + rRect.height / 2 - boardRect.top;
+
+		const dx = Math.abs(x2 - x1) * 0.45;
+		const pathData = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+
+		let strokeColor = '#2563eb';
+		if (state.submitted) {
+			strokeColor = ANSWERS.q6[leftKey] === rightVal ? '#16a34a' : '#dc2626';
+		}
+
+		const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+		path.setAttribute('d', pathData);
+		path.setAttribute('fill', 'none');
+		path.setAttribute('stroke', strokeColor);
+		path.setAttribute('stroke-width', '3');
+		path.setAttribute('stroke-linecap', 'round');
+		svg.appendChild(path);
+	});
+}
+
+// 窗口尺寸变化时自动重绘 SVG 连线保持精确对齐
+window.addEventListener('resize', drawMatchLines);
+
+/* ========================================================================
+7. 提交批改逻辑
+======================================================================== */
+function gradeQuiz() {
+	state.submitted = true;
+	state.activeLeft = null;
+
+	let totalScore = 0;
+	let fullyCorrectCount = 0;
+
+	// 批改第 1 - 4 题
+	['q1', 'q2', 'q3', 'q4'].forEach((qKey) => {
+		const userVal = state[qKey];
+		const correctVal = ANSWERS[qKey];
+		const isRight = userVal === correctVal;
+
+		if (isRight) {
+			totalScore += WEIGHTS[qKey];
+			fullyCorrectCount++;
+		}
+
+		const list = document.querySelector(`.options-list[data-question="${qKey}"]`);
+		list.querySelectorAll('.option-btn').forEach((btn) => {
+			btn.disabled = true;
+			const val = btn.getAttribute('data-value');
+			if (val === correctVal) {
+				btn.classList.add('correct-ans');
+			} else if (val === userVal && !isRight) {
+				btn.classList.add('wrong-ans');
+			}
+		});
+
+	const expBox = document.getElementById(`exp-${qKey}`);
+	const expTitle = document.getElementById(`exp-title-${qKey}`);
+	expBox.classList.add('visible', isRight ? 'exp-correct' : 'exp-wrong');
+	expTitle.textContent = isRight
+	? '✅ 回答正确！'
+	: `❌ 回答错误（你的选择：${userVal || '未作答'}，正确答案：${correctVal}）`;
+});
+
+// 批改第 5 题（双目录）
+const uOk = state.q5.upload === ANSWERS.q5.upload;
+const pOk = state.q5.public === ANSWERS.q5.public;
+if (uOk) totalScore += 10;
+if (pOk) totalScore += 10;
+if (uOk && pOk) fullyCorrectCount++;
+
+['upload', 'public'].forEach((dirKey) => {
+	const subcard = document.getElementById(`subcard-${dirKey}`);
+	const ok = state.q5[dirKey] === ANSWERS.q5[dirKey];
+	subcard.classList.add(ok ? 'correct-box' : 'wrong-box');
+
+	const pair = subcard.querySelector('.toggle-pair');
+	pair.querySelectorAll('.toggle-choice').forEach((btn) => {
+		btn.disabled = true;
+		const v = btn.getAttribute('data-val');
+		if (v === ANSWERS.q5[dirKey]) {
+			btn.classList.add('correct-choice');
+		} else if (v === state.q5[dirKey] && !ok) {
+			btn.classList.add('wrong-choice');
+		}
+	});
+});
+
+const expQ5 = document.getElementById('exp-q5');
+const expTitleQ5 = document.getElementById('exp-title-q5');
+expQ5.classList.add('visible', uOk && pOk ? 'exp-correct' : 'exp-wrong');
+expTitleQ5.textContent = uOk && pOk
+? '✅ 两个目录权限均判断正确！'
+: '❌ 部分或全部目录权限判断有误，请参考下方解析：';
+
+// 批改第 6 题（连线题）
+let lineCorrectCount = 0;
+Object.keys(ANSWERS.q6).forEach((leftKey) => {
+	if (state.q6[leftKey] === ANSWERS.q6[leftKey]) {
+		lineCorrectCount++;
+	}
+});
+totalScore += lineCorrectCount * 5;
+if (lineCorrectCount === 4) fullyCorrectCount++;
+
+document.getElementById('clearLinesBtn').disabled = true;
+syncMatchUI();
+
+const expQ6 = document.getElementById('exp-q6');
+const expTitleQ6 = document.getElementById('exp-title-q6');
+expQ6.classList.add('visible', lineCorrectCount === 4 ? 'exp-correct' : 'exp-wrong');
+expTitleQ6.textContent = lineCorrectCount === 4
+? '✅ 全部 4 组连接参数匹配正确！'
+: `❌ 连线匹配答对 ${lineCorrectCount} / 4 组，请对照下方标准映射表：`;
+
+// 渲染顶部成绩摘要横幅
+const banner = document.getElementById('resultBanner');
+const scoreNum = document.getElementById('scoreNum');
+const scoreMeta = document.getElementById('scoreMeta');
+const resultComment = document.getElementById('resultComment');
+
+const accuracy = Math.round((fullyCorrectCount / 6) * 100);
+scoreNum.textContent = `${totalScore} 分`;
+scoreMeta.textContent = `完整答对 ${fullyCorrectCount} / 6 题（整题正确率 ${accuracy}%）`;
+
+banner.classList.remove('high', 'mid', 'low');
+if (totalScore >= 85) {
+	banner.classList.add('visible', 'high');
+	resultComment.textContent = '🎉 表现卓越！你已经完全掌握了 Linux Vsftpd 服务配置与 FTP 客户端连接规范。';
+} else if (totalScore >= 60) {
+	banner.classList.add('visible', 'mid');
+	resultComment.textContent = '👍 成绩合格！核心概念已掌握，建议结合下方标红题目的解析巩固目录权限与 URL 格式细节。';
+} else {
+	banner.classList.add('visible', 'low');
+	resultComment.textContent = '💪 继续加油！请仔细阅读每道题下方的知识点解析，理清端口、匿名权限与路径格式后再试一次。';
+}
+
+document.getElementById('submitBtn').disabled = true;
+document.getElementById('submitBtn').style.opacity = '0.6';
+window.scrollTo({top: 0, behavior: 'smooth'});
+}
+
+/* ========================================================================
+8. 重置测验与导出完整 HTML 代码
+======================================================================== */
+function resetQuiz() {
+	state.q1 = null;
+	state.q2 = null;
+	state.q3 = null;
+	state.q4 = null;
+	state.q5 = {upload: null, public: null};
+	state.q6 = {};
+	state.activeLeft = null;
+	state.submitted = false;
+
+	// 重置单选
+	document.querySelectorAll('.option-btn').forEach((btn) => {
+		btn.disabled = false;
+		btn.classList.remove('selected', 'correct-ans', 'wrong-ans');
+	});
+
+// 重置第 5 题
+document.querySelectorAll('.dir-subcard').forEach((card) => {
+	card.classList.remove('correct-box', 'wrong-box');
+});
+document.querySelectorAll('.toggle-choice').forEach((btn) => {
+	btn.disabled = false;
+	btn.classList.remove('active', 'correct-choice', 'wrong-choice');
+});
+
+// 重置第 6 题并重新随机打乱右侧顺序
+document.getElementById('clearLinesBtn').disabled = false;
+renderRightNodes();
+syncMatchUI();
+
+// 隐藏解析与成绩横幅
+document.querySelectorAll('.explanation-box').forEach((box) => {
+	box.classList.remove('visible', 'exp-correct', 'exp-wrong');
+});
+document.getElementById('resultBanner').classList.remove('visible');
+
+const submitBtn = document.getElementById('submitBtn');
+submitBtn.disabled = false;
+submitBtn.style.opacity = '1';
+
+updateProgress();
+showToast('测验已重置，可以重新开始作答');
+}
+
+document.getElementById('submitBtn').addEventListener('click', () => {
+	if (state.submitted) return;
+	gradeQuiz();
+});
+
+document.getElementById('resetBtn').addEventListener('click', resetQuiz);
+document.getElementById('bannerResetBtn').addEventListener('click', resetQuiz);
+
+// 复制完整 HTML 源码（方便教师部署到 /var/www/html/quiz/class7.html）
+document.getElementById('copyHtmlBtn').addEventListener('click', () => {
+	const fullHtml = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+	copyTextToClipboard(fullHtml, () => {
+		showToast('已复制完整 HTML 源码，可直接保存为 class7.html');
+	});
+});
+
+/* ========================================================================
+9. 初始化页面
+======================================================================== */
+renderRightNodes();
+requestAnimationFrame(() => {
+	syncMatchUI();
+	updateProgress();
+});
+})();
+		</script>
+	</body>
+</html>
+
