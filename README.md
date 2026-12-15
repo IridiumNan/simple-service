@@ -29,9 +29,9 @@
 
 **扩展部分**
 
-- class8-port-forward — SSH、socat 端口转发
-- class9-gitea-deploy — Gitea 部署
-- class10-dsh-deploy — DeepSeek Harness 服务器部署
+- [class8-port-forward](./class8-port-forward/outline.md) — SSH、socat 端口转发
+- [class9-gitea-deploy](./class9-gitea-deploy/operate.md) — Gitea 部署
+- [class10-dsh-deploy](./class10-dsh-deploy/operate.md) — DeepSeek Harness 服务器部署
 
 ## 仓库结构
 
